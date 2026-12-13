@@ -258,7 +258,65 @@ flowchart TB
 
 ---
 
-## 六、关键架构原则回顾（后续任何优化必须坚守）
+## 六、如何从外部网络远程连接家庭网络
+
+家庭网络对外严格遵循**最小暴露面原则**，公网仅开放 2 个强加密入口：
+
+| 外部接入方式 | 公网入口 | 协议 / 加密 | 适用场景 | 是否需要开 VPN |
+| --- | --- | --- | --- | :---: |
+| **方式一：WireGuard VPN 回家（主力推荐）** | `gavin-nas.dns.army:51820` | UDP / WireGuard 内核级加密（RT-BE86U 原生 `wgs1`） | 远程看 Jellyfin、挂载家庭 SMB 共享、查 AdGuard 日志、管理路由器、SSH 运维 | 是（一键开关） |
+| **方式二：Nextcloud HTTPS 直连** | `https://gavin-nas.dns.army:8443` | TCP / TLS 1.3（Let's Encrypt 自动续期 + Caddy） | 手机 Nextcloud App 自动备份照片、Memories 看相册/视频、浏览器随时访问文档 | 否（开箱直连） |
+
+> 两个入口共用同一动态域名 **`gavin-nas.dns.army`**。`xlucky` 上的 `nextcloud-ddns.timer` 每 5 分钟自动核对家庭公网 IPv4 并更新 dynv6 解析，宽带重拨换 IP 后无需手动修改任何客户端配置。
+
+### 6.1 方式一：通过 WireGuard VPN 安全接入家庭全内网
+
+#### 1）隧道与客户端规划
+- **服务端**：华硕 RT-BE86U 原生内核级 WireGuard（`wgs1`，隧道网段 `10.6.0.0/24`，路由器 `.1`），不依赖 NAS 运行，即使 NAS 重启也能先连回家排障或发送 WoL 唤醒。
+- **已预配客户端**：手机端 `phone`（`10.6.0.2/32`）、笔记本端 `laptop`（`10.6.0.3/32`）。私有 `.conf` 配置文件仅保存在本机安全目录，**严禁上传至 GitHub 或云盘明文保存**。
+- **两种连接模式按需选择**：
+  - **`lan-only`（仅回家分流，日常首选）**：`AllowedIPs = 192.168.1.0/24, 10.6.0.0/24`。只有访问家里设备时走隧道，刷抖音/查网页/连公司网络仍走当地 5G 或 Wi-Fi，**速度快、省家庭上行带宽、不冲突企业 VPN**。
+  - **`full`（全局回流模式）**：`AllowedIPs = 0.0.0.0/0`。所有流量加密回流到家里宽带出去（顺带享受家里的 AdGuard 去广告），适合酒店、机场、咖啡厅等**不信任的公共 Wi-Fi**。
+
+#### 2）各终端配置与连接步骤
+- **手机（iOS / Android）**：
+  1. 在 App Store / Google Play 安装官方 **WireGuard** App；
+  2. 导入对应 `phone-lan-only.conf`（或 `phone-full.conf`），也可在 RT-BE86U 后台 `VPN → VPN 服务器 → WireGuard` 页面直接扫码导入；
+  3. 外出时（切换到 4G/5G 或外部 Wi-Fi）打开开关即可秒连。
+- **电脑（Windows / macOS）**：
+  1. 安装官方 **WireGuard** 客户端；
+  2. 点击 **导入隧道**，选择 `laptop-lan-only.conf`（或 `laptop-full.conf`）；
+  3. 点击 **连接（Activate）**，状态显示最新握手时间（Latest handshake）即代表隧道打通。
+
+#### 3）连上 WireGuard 后可访问的全部家庭内网服务
+
+| 目标服务 | 远程访问地址（与在家完全一致） | 说明 |
+| --- | --- | --- |
+| **Jellyfin 家庭影音库** | `http://192.168.1.182:8096` | 外网带宽有限时，NAS 核显（Intel UHD 620 QSV）自动按需降码率流畅播放 |
+| **Samba 局域网共享盘** | `\\192.168.1.182\media`、`\\192.168.1.182\shared` | Samba 已明确允许 `10.6.0.0/24`（WireGuard 网段）访问，外网也可直接读写 |
+| **AdGuard Home 监控** | `http://192.168.1.3` | 随时查看家里实时 DNS 访问记录、调整青少年设备屏蔽规则 |
+| **RT-BE86U 主路由后台** | `https://192.168.1.1:8443` | 远程查看全屋流量分析、网页历史、设备在线状态与家长控制 |
+| **NAS SSH 远程运维** | `ssh xlucky@192.168.1.182` | 远程巡检容器、磁盘、备份与日志 |
+
+### 6.2 方式二：Nextcloud HTTPS 免 VPN 直连
+
+- **浏览器 / 电脑端**：直接打开 `https://gavin-nas.dns.army:8443`（独立相册时间线为 `/apps/memories/`）。
+- **手机端（iOS / Android）**：安装官方 **Nextcloud** App，服务器地址填写 `https://gavin-nas.dns.army:8443`，登录后可开启相册自动备份，外出随时随地上传与浏览照片、文档。
+- **为什么不走 443/80**：中国家庭宽带运营商常规封禁 80/443 入站，同时已彻底关闭 HTTP 明文入口，使用 `8443` + Let's Encrypt DNS-01 自动续期证书兼顾可用性与最高加密等级。
+
+### 6.3 远程连接常见问题速查
+
+1. **在家连着自家 Wi-Fi 测试 WireGuard 不通？**  
+   属于正常现象（NAT 回流/同网段路由冲突），测试 WireGuard 请务必关闭手机 Wi-Fi 使用 **4G/5G 蜂窝网络**，或在外部网络环境验证。
+2. **外出突然连不上 WireGuard 或 Nextcloud？**  
+   - 宽带刚重拨换公网 IP 时，等待最多 **5 分钟** 待 `nextcloud-ddns.timer` 自动同步新 IP；
+   - 部分公司内网或酒店 Wi-Fi 会封禁 UDP 51820，此时切回手机 5G 热点即可确认；
+   - 笔记本同时开启公司企业 VPN（如 Global Secure Access）时，建议只使用 `lan-only` 模式，避免与公司全局路由冲突。
+3. **安全红线**：**切勿**为了省事在路由器上直接把 Jellyfin (`8096`)、Samba (`445`)、SSH (`22`)、AdGuard (`80`) 或路由器后台映射到公网——它们都应始终隐藏在 WireGuard 加密隧道之后。
+
+---
+
+## 七、关键架构原则回顾（后续任何优化必须坚守）
 
 1. **网络质量第一**：任何路由器功能（QoS/DPI/VPN/SDN）调整后，必须立刻验证 `fc status` 的 `HW Acceleration <Enabled>`，绝不引入破坏 Broadcom 硬件加速的软件队列。
 2. **故障域隔离**：科学上网旁路由保持 Opt-in（或独立按需 SSID），绝不接管全屋默认主网关；IoT 与办公/NAS 物理或逻辑隔离。
