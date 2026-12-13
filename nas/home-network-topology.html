@@ -1,0 +1,1073 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Happy-Family 家庭网络拓扑与服务架构</title>
+<style>
+  :root {
+    --bg: #f6f8fb;
+    --card: #ffffff;
+    --border: #d8e1ee;
+    --border-soft: #e6edf7;
+    --text: #0f172a;
+    --text-sub: #475569;
+    --text-muted: #64748b;
+
+    --blue-bg: #eff6ff;
+    --blue-bd: #93c5fd;
+    --blue-tx: #1d4ed8;
+
+    --indigo-bg: #eef2ff;
+    --indigo-bd: #a5b4fc;
+    --indigo-tx: #4338ca;
+
+    --amber-bg: #fffbeb;
+    --amber-bd: #fcd34d;
+    --amber-tx: #b45309;
+
+    --green-bg: #ecfdf5;
+    --green-bd: #6ee7b7;
+    --green-tx: #047857;
+
+    --purple-bg: #f5f3ff;
+    --purple-bd: #c4b5fd;
+    --purple-tx: #6d28d9;
+
+    --slate-bg: #f8fafc;
+    --line-phy: #475569;
+    --line-virt: #2563eb;
+    --line-wifi: #059669;
+    --line-usb: #d97706;
+    --line-vpn: #7c3aed;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+    -webkit-font-smoothing: antialiased;
+    padding: 28px 32px 24px;
+    width: 1480px;
+    margin: 0 auto;
+  }
+
+  /* Header */
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-start;
+    margin-bottom: 22px;
+  }
+  .header h1 {
+    font-size: 28px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #0f172a;
+    line-height: 1.25;
+  }
+  .header .subtitle {
+    margin-top: 5px;
+    font-size: 13.5px;
+    color: var(--text-sub);
+  }
+  .header-badges {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+  .pill-badge {
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 7px 14px;
+    text-align: right;
+    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
+  }
+  .pill-badge .k {
+    font-size: 11px;
+    font-weight: 600;
+    color: var(--blue-tx);
+    background: var(--blue-bg);
+    padding: 1px 7px;
+    border-radius: 999px;
+    display: inline-block;
+    margin-bottom: 3px;
+  }
+  .pill-badge.vpn .k {
+    color: var(--purple-tx);
+    background: var(--purple-bg);
+  }
+  .pill-badge .v {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    color: var(--text);
+  }
+
+  /* Main Canvas with SVG connector layer */
+  .canvas {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 24px;
+  }
+
+  /* Reusable Card */
+  .card {
+    background: var(--card);
+    border: 1.5px solid var(--border);
+    border-radius: 14px;
+    padding: 14px 16px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    position: relative;
+    z-index: 2;
+  }
+  .card-title-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .card-head {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .icon-box {
+    width: 34px;
+    height: 34px;
+    border-radius: 9px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+  }
+  .icon-box.blue { background: var(--blue-bg); color: var(--blue-tx); border: 1px solid #dbeafe; }
+  .icon-box.indigo { background: var(--indigo-bg); color: var(--indigo-tx); border: 1px solid #e0e7ff; }
+  .icon-box.amber { background: var(--amber-bg); color: var(--amber-tx); border: 1px solid #fde68a; }
+  .icon-box.green { background: var(--green-bg); color: var(--green-tx); border: 1px solid #a7f3d0; }
+  .icon-box.purple { background: var(--purple-bg); color: var(--purple-tx); border: 1px solid #ddd6fe; }
+  .icon-box.slate { background: #f1f5f9; color: #334155; border: 1px solid #e2e8f0; }
+
+  .card-name {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.25;
+  }
+  .card-ip {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--blue-tx);
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    margin-top: 2px;
+  }
+  .card-ip.purple { color: var(--purple-tx); }
+  .card-ip.green { color: var(--green-tx); }
+  .card-ip.amber { color: var(--amber-tx); }
+
+  .tag {
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 8px;
+    border-radius: 999px;
+    white-space: nowrap;
+  }
+  .tag.blue { background: var(--blue-bg); color: var(--blue-tx); border: 1px solid #bfdbfe; }
+  .tag.indigo { background: var(--indigo-bg); color: var(--indigo-tx); border: 1px solid #c7d2fe; }
+  .tag.green { background: var(--green-bg); color: var(--green-tx); border: 1px solid #a7f3d0; }
+  .tag.amber { background: var(--amber-bg); color: var(--amber-tx); border: 1px solid #fde68a; }
+  .tag.purple { background: var(--purple-bg); color: var(--purple-tx); border: 1px solid #ddd6fe; }
+  .tag.slate { background: #f1f5f9; color: #475569; border: 1px solid #cbd5e1; }
+
+  .kv-list {
+    list-style: none;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-sub);
+    line-height: 1.45;
+  }
+  .kv-list li {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+  }
+  .dot {
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    background: #94a3b8;
+    flex-shrink: 0;
+    transform: translateY(-1px);
+  }
+  .dot.blue { background: #3b82f6; }
+  .dot.indigo { background: #6366f1; }
+  .dot.green { background: #10b981; }
+  .dot.amber { background: #f59e0b; }
+  .dot.purple { background: #8b5cf6; }
+
+  .mono {
+    font-family: "Cascadia Mono", "Consolas", monospace;
+    font-size: 11.5px;
+    color: #1e293b;
+    background: #f1f5f9;
+    padding: 0 5px;
+    border-radius: 4px;
+  }
+
+  /* Row 1: WAN + Router */
+  .row-top {
+    display: grid;
+    grid-template-columns: 235px 46px 1fr;
+    align-items: stretch;
+  }
+
+  .wan-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    justify-content: space-between;
+  }
+  .cloud-box {
+    background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+    border: 1.5px dashed #94a3b8;
+    border-radius: 14px;
+    padding: 12px 14px;
+    text-align: center;
+  }
+  .cloud-box .title {
+    font-size: 14px;
+    font-weight: 700;
+    margin-top: 4px;
+  }
+  .cloud-box .desc {
+    font-size: 11.5px;
+    color: var(--text-muted);
+    margin-top: 3px;
+    line-height: 1.4;
+  }
+  .v-conn {
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    height: 14px;
+    position: relative;
+  }
+  .v-conn::before {
+    content: "";
+    width: 2px;
+    height: 100%;
+    background: var(--line-phy);
+  }
+  .wan-note {
+    background: var(--green-bg);
+    border: 1px solid var(--green-bd);
+    border-radius: 11px;
+    padding: 9px 12px;
+    font-size: 11.5px;
+    color: #065f46;
+    line-height: 1.45;
+  }
+  .wan-note strong {
+    display: block;
+    font-size: 12px;
+    color: var(--green-tx);
+    margin-bottom: 2px;
+  }
+
+  .h-bridge {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .h-bridge .line {
+    width: 100%;
+    height: 2.5px;
+    background: var(--line-phy);
+    position: relative;
+  }
+  .h-bridge .line::after {
+    content: "";
+    position: absolute;
+    right: -1px;
+    top: -4px;
+    border-left: 7px solid var(--line-phy);
+    border-top: 5px solid transparent;
+    border-bottom: 5px solid transparent;
+  }
+  .h-bridge .lbl {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: var(--blue-tx);
+    background: var(--bg);
+    padding: 1px 4px;
+    margin-bottom: 4px;
+    white-space: nowrap;
+  }
+
+  /* Router Hero Box */
+  .hero-router {
+    background: linear-gradient(180deg, #f3f8ff 0%, #f8fbff 100%);
+    border: 1.8px solid #93c5fd;
+    border-radius: 16px;
+    padding: 16px 18px;
+    box-shadow: 0 3px 12px rgba(37, 99, 235, 0.06);
+  }
+  .hero-top {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 12px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid #dbeafe;
+  }
+  .hero-title-wrap {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .hero-title {
+    font-size: 17px;
+    font-weight: 700;
+    color: #0f172a;
+  }
+  .hero-sub {
+    font-size: 12px;
+    color: var(--text-sub);
+    margin-top: 2px;
+  }
+  .router-grid {
+    display: grid;
+    grid-template-columns: 1.05fr 1.15fr 0.95fr;
+    gap: 12px;
+  }
+  .sub-panel {
+    background: #ffffff;
+    border: 1px solid #dbeafe;
+    border-radius: 12px;
+    padding: 11px 13px;
+  }
+  .sub-panel-title {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: #1e3a8a;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 7px;
+  }
+
+  /* Vertical Trunk Connectors between Rows */
+  .trunk-row {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    height: 44px;
+    margin: -14px 0 -14px;
+    position: relative;
+    z-index: 1;
+  }
+  .trunk-line {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .trunk-line::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    width: 2.5px;
+    background: var(--line-phy);
+  }
+  .trunk-line.vpn::before {
+    background: repeating-linear-gradient(to bottom, var(--line-vpn) 0 5px, transparent 5px 9px);
+  }
+  .trunk-badge {
+    position: relative;
+    z-index: 2;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background: #fff;
+    border: 1px solid #cbd5e1;
+    color: #334155;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  }
+  .trunk-badge.blue { color: var(--blue-tx); border-color: #bfdbfe; background: #eff6ff; }
+  .trunk-badge.purple { color: var(--purple-tx); border-color: #ddd6fe; background: #f5f3ff; }
+
+  /* Row 2: xlucky NAS Hero Box */
+  .hero-nas {
+    background: linear-gradient(180deg, #f5f7ff 0%, #fafbff 100%);
+    border: 1.8px solid #a5b4fc;
+    border-radius: 16px;
+    padding: 16px 18px 15px;
+    box-shadow: 0 3px 14px rgba(67, 56, 202, 0.06);
+  }
+  .hero-nas .hero-top {
+    border-bottom-color: #e0e7ff;
+  }
+  .nas-grid {
+    display: grid;
+    grid-template-columns: 1.05fr 1.05fr 1fr;
+    gap: 13px;
+    margin-bottom: 13px;
+  }
+  .nas-col {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .section-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 700;
+    color: var(--indigo-tx);
+    background: var(--indigo-bg);
+    border: 1px solid #c7d2fe;
+    border-radius: 8px;
+    padding: 4px 10px;
+    width: fit-content;
+  }
+  .section-chip.blue { color: var(--blue-tx); background: var(--blue-bg); border-color: #bfdbfe; }
+  .section-chip.amber { color: var(--amber-tx); background: var(--amber-bg); border-color: #fde68a; }
+
+  .svc-card {
+    background: #ffffff;
+    border: 1.3px solid #dbe4f3;
+    border-radius: 12px;
+    padding: 11px 13px;
+    flex: 1;
+  }
+  .svc-card.macvlan {
+    border-style: dashed;
+    border-color: #60a5fa;
+    background: linear-gradient(180deg, #ffffff 0%, #f8fbff 100%);
+  }
+  .svc-card.nc {
+    border-color: #c7d2fe;
+  }
+  .svc-card.media {
+    border-color: #c4b5fd;
+  }
+
+  .mini-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-top: 7px;
+  }
+  .mini-chip {
+    font-size: 11px;
+    font-weight: 600;
+    color: #334155;
+    background: #f1f5f9;
+    border: 1px solid #e2e8f0;
+    border-radius: 6px;
+    padding: 2px 7px;
+  }
+  .mini-chip.indigo { background: #eef2ff; color: #3730a3; border-color: #c7d2fe; }
+  .mini-chip.blue { background: #eff6ff; color: #1e40af; border-color: #bfdbfe; }
+  .mini-chip.purple { background: #f5f3ff; color: #5b21b6; border-color: #ddd6fe; }
+
+  /* Storage Bar inside NAS */
+  .storage-strip {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 13px;
+    padding-top: 12px;
+    border-top: 1.5px dashed #fcd34d;
+  }
+  .disk-card {
+    background: linear-gradient(180deg, #fffdf5 0%, #fffbeb 100%);
+    border: 1.4px solid #f59e0b;
+    border-radius: 12px;
+    padding: 11px 14px;
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .disk-body { flex: 1; }
+  .disk-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: #78350f;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .disk-meta {
+    font-size: 11.8px;
+    color: #92400e;
+    margin-top: 4px;
+    line-height: 1.45;
+  }
+
+  /* Row 3: Access Layer (Wired Switch + Wireless + Remote) */
+  .row-bottom {
+    display: grid;
+    grid-template-columns: 1.15fr 1.35fr 0.85fr;
+    gap: 16px;
+    align-items: stretch;
+  }
+
+  .zone-card {
+    background: #ffffff;
+    border: 1.5px solid var(--border);
+    border-radius: 15px;
+    padding: 14px 16px;
+    box-shadow: 0 2px 8px rgba(15, 23, 42, 0.04);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .zone-card.wifi {
+    border-color: #6ee7b7;
+    background: linear-gradient(180deg, #ffffff 0%, #f6fefb 100%);
+  }
+  .zone-card.remote {
+    border-style: dashed;
+    border-color: #a78bfa;
+    background: linear-gradient(180deg, #ffffff 0%, #faf8ff 100%);
+  }
+
+  .device-grid-3 {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 8px;
+  }
+  .device-grid-2 {
+    display: grid;
+    grid-template-columns: repeat(2, 1fr);
+    gap: 8px;
+  }
+  .dev-pill {
+    background: var(--slate-bg);
+    border: 1px solid var(--border-soft);
+    border-radius: 10px;
+    padding: 8px 10px;
+  }
+  .dev-pill.green {
+    background: #ffffff;
+    border-color: #bbf7d0;
+  }
+  .dev-pill.purple {
+    background: #ffffff;
+    border-color: #ddd6fe;
+  }
+  .dev-pill .dn {
+    font-size: 12.5px;
+    font-weight: 700;
+    color: var(--text);
+  }
+  .dev-pill .dd {
+    font-size: 11px;
+    color: var(--text-muted);
+    margin-top: 3px;
+    line-height: 1.38;
+  }
+
+  /* Legend Footer */
+  .footer {
+    margin-top: 18px;
+    padding-top: 12px;
+    border-top: 1px solid #dbe4f0;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .legend {
+    display: flex;
+    gap: 14px;
+    align-items: center;
+    flex-wrap: nowrap;
+    font-size: 11.5px;
+    color: var(--text-sub);
+  }
+  .lg-item {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+  }
+  .lg-line {
+    width: 26px;
+    height: 0;
+    border-top: 2.5px solid var(--line-phy);
+  }
+  .lg-line.virt { border-top: 2.5px dashed var(--line-virt); }
+  .lg-line.wifi { border-top: 2.5px dotted var(--line-wifi); }
+  .lg-line.usb { border-top: 2.5px solid var(--line-usb); }
+  .lg-line.vpn { border-top: 2.5px dashed var(--line-vpn); }
+
+  .footnote {
+    font-size: 11.5px;
+    color: var(--text-muted);
+  }
+</style>
+</head>
+<body>
+
+  <!-- Header -->
+  <div class="header">
+    <div>
+      <h1>Happy-Family 家庭网络拓扑与服务架构</h1>
+      <div class="subtitle">中国移动千兆光纤 · 华硕 RT-BE86U 梅林主路由 · Headless NAS（9 Docker 容器 + 双 USB 3.0 直连）· 全屋 DNS / WireGuard VPN / 旁路由</div>
+    </div>
+    <div class="header-badges">
+      <div class="pill-badge">
+        <span class="k">家庭 LAN</span>
+        <span class="v">192.168.1.0/24</span>
+      </div>
+      <div class="pill-badge vpn">
+        <span class="k">WireGuard VPN</span>
+        <span class="v">10.6.0.0/24</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="canvas">
+
+    <!-- ROW 1: WAN + RT-BE86U -->
+    <div class="row-top">
+      <div class="wan-stack">
+        <div class="cloud-box">
+          <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="#334155" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/>
+          </svg>
+          <div class="title">中国移动互联网</div>
+          <div class="desc">公网 IPv4 (PPPoE) + IPv6 /60<br/>DDNS: <span class="mono">gavin-nas.dns.army</span></div>
+        </div>
+
+        <div class="v-conn"></div>
+
+        <div class="card" style="padding: 11px 13px;">
+          <div class="card-head">
+            <div class="icon-box slate">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="14" width="20" height="6" rx="2"/><path d="M6 17h.01M10 17h.01M12 14V6M8 9l4-3 4 3"/>
+              </svg>
+            </div>
+            <div>
+              <div class="card-name">华为 V271-20 光猫</div>
+              <div style="font-size:11.5px;color:var(--text-muted);margin-top:2px;">纯桥接 Bridge · 关闭光猫 Wi-Fi</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="wan-note">
+          <strong>弱电箱 A · 2.5G 光电桥接</strong>
+          光猫 2.5G LAN1 → 主路由 eth1<br/>
+          仅放行 <span class="mono">TCP 8443</span> / <span class="mono">UDP 51820</span>
+        </div>
+      </div>
+
+      <div class="h-bridge">
+        <div class="lbl">2.5G WAN</div>
+        <div class="line"></div>
+      </div>
+
+      <!-- RT-BE86U Hero -->
+      <div class="hero-router">
+        <div class="hero-top">
+          <div class="hero-title-wrap">
+            <div class="icon-box blue" style="width:40px;height:40px;">
+              <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="2" y="14" width="20" height="7" rx="2"/><path d="M6 17.5h.01M10 17.5h.01M14 17.5h4"/><path d="M7 14V9a5 5 0 0 1 10 0v5"/><path d="M12 5V2"/>
+              </svg>
+            </div>
+            <div>
+              <div class="hero-title">华硕 RT-BE86U 主路由 · 弱电箱 A</div>
+              <div class="hero-sub">Asuswrt-Merlin 3.0.0.6.102.9_0 · Wi-Fi 7 双频 · 10G + 2.5G 端口</div>
+            </div>
+          </div>
+          <div style="display:flex;gap:8px;align-items:center;">
+            <span class="tag green">Broadcom L2/L3 硬件加速全开</span>
+            <span class="tag blue" style="font-family:Consolas,monospace;">192.168.1.1</span>
+          </div>
+        </div>
+
+        <div class="router-grid">
+          <div class="sub-panel">
+            <div class="sub-panel-title">
+              <span>拨号、DHCP 与 DNS 架构</span>
+              <span class="tag blue">核心转发</span>
+            </div>
+            <ul class="kv-list">
+              <li><span class="dot blue"></span><span><strong>PPPoE 拨号</strong>：IPv4 公网 + IPv6 Native <span class="mono">/60</span></span></li>
+              <li><span class="dot blue"></span><span><strong>DHCP 池</strong>：<span class="mono">.10 ~ .254</span>（<span class="mono">.2~.9</span> 静态保留段）</span></li>
+              <li><span class="dot blue"></span><span><strong>下发 DNS</strong>：主 <span class="mono">192.168.1.3</span> + 备 <span class="mono">192.168.1.1</span></span></li>
+              <li><span class="dot blue"></span><span><strong>IPv6 防旁路</strong>：<span class="mono">dnsmasq.postconf</span> 移除 <span class="mono">option6:23</span></span></li>
+              <li><span class="dot blue"></span><span><strong>有线互联</strong>：<span class="mono">eth0</span>→NAS (1G) / <span class="mono">eth2</span>→客厅 (1G)</span></li>
+            </ul>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-panel-title">
+              <span>外网安全入口 &amp; VPN</span>
+              <span class="tag purple">零裸奔暴露</span>
+            </div>
+            <ul class="kv-list">
+              <li><span class="dot purple"></span><span><strong>WireGuard Server (<span class="mono">wgs1</span>)</strong>：内核级 <span class="mono">UDP 51820</span></span></li>
+              <li><span class="dot purple"></span><span><strong>VPN 网段</strong>：<span class="mono">10.6.0.1/32</span>（<span class="mono">phone .2</span> / <span class="mono">laptop .3</span>）</span></li>
+              <li><span class="dot purple"></span><span><strong>唯一端口转发</strong>：<span class="mono">WAN TCP 8443 → .182:443</span></span></li>
+              <li><span class="dot purple"></span><span><strong>高危端口封闭</strong>：关闭 UPnP；80/443/8081 不暴露</span></li>
+              <li><span class="dot purple"></span><span><strong>静态绑定</strong>：<span class="mono">xlucky</span> 双重静态绑定 <span class="mono">192.168.1.182</span></span></li>
+            </ul>
+          </div>
+
+          <div class="sub-panel">
+            <div class="sub-panel-title">
+              <span>AiProtection &amp; 家长控制</span>
+              <span class="tag green">低延时本地 DPI</span>
+            </div>
+            <ul class="kv-list">
+              <li><span class="dot green"></span><span><strong>恶意防护</strong>：AiProtection Pro 本地引擎实时拦截</span></li>
+              <li><span class="dot green"></span><span><strong>实时监控</strong>：流量分析 + 网页浏览历史已开启</span></li>
+              <li><span class="dot green"></span><span><strong>DNS Director</strong>：<span class="mono">Custom 1 = .3</span>（按 MAC 锁青少年）</span></li>
+              <li><span class="dot green"></span><span><strong>游戏机豁免</strong>：PS5 与 Switch 显式排除游戏限制</span></li>
+              <li><span class="dot green"></span><span><strong>无线 SSID</strong>：<span class="mono">TP-LINK_GAVIN</span> + 可选 <span class="mono">GAVIN-IoT</span></span></li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Connector: Router <-> NAS & Access -->
+    <div class="trunk-row">
+      <div class="trunk-line">
+        <span class="trunk-badge blue">eth0 1000M 直连 · br0 局域网骨干（仅 LAN 互通，零多余跳点）</span>
+      </div>
+      <div class="trunk-line vpn">
+        <span class="trunk-badge purple">LAN 回流 + WireGuard 10.6.0.0/24 + TCP 8443 HTTPS 转发</span>
+      </div>
+    </div>
+
+    <!-- ROW 2: xlucky Headless NAS Hero -->
+    <div class="hero-nas">
+      <div class="hero-top">
+        <div class="hero-title-wrap">
+          <div class="icon-box indigo" style="width:40px;height:40px;">
+            <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <rect x="3" y="3" width="18" height="7" rx="2"/><rect x="3" y="14" width="18" height="7" rx="2"/><path d="M7 6.5h.01M7 17.5h.01M11 6.5h6M11 17.5h6"/>
+            </svg>
+          </div>
+          <div>
+            <div class="hero-title">xlucky · Ubuntu Headless NAS 服务器（弱电箱 A）</div>
+            <div class="hero-sub">Intel Core i7-8565U (UHD 620 核显硬解) · 无显示器冷启动加固 · enp2s0 有线 + WoL · 共 9 个常驻 Docker 容器</div>
+          </div>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <span class="tag indigo">9 Containers Healthy</span>
+          <span class="tag blue" style="font-family:Consolas,monospace;">192.168.1.182</span>
+        </div>
+      </div>
+
+      <div class="nas-grid">
+        <!-- Col 1: Docker lan-macvlan Network Services -->
+        <div class="nas-col">
+          <div class="section-chip blue">Docker lan-macvlan 独立 IP 网络服务（与宿主机隔离）</div>
+
+          <div class="svc-card macvlan">
+            <div class="card-title-row">
+              <div class="card-head">
+                <div class="icon-box blue">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Z"/><path d="m9 12 2 2 4-4"/></svg>
+                </div>
+                <div>
+                  <div class="card-name">AdGuard Home · 全屋主 DNS</div>
+                  <div class="card-ip">192.168.1.3 (:53 / Web :80)</div>
+                </div>
+              </div>
+              <span class="tag green">10~14ms</span>
+            </div>
+            <ul class="kv-list">
+              <li><span class="dot blue"></span><span><strong>本地去广告</strong>：301,357 条内存规则（AdGuard + Anti-AD China）</span></li>
+              <li><span class="dot blue"></span><span><strong>低延时架构</strong>：北京移动 + 阿里/腾讯并行竞速 + 16MB 乐观缓存</span></li>
+              <li><span class="dot blue"></span><span><strong>监控与模板</strong>：7 天实时查询日志 + <span class="mono">Teen-Template</span>（豁免 PS5/Switch）</span></li>
+            </ul>
+          </div>
+
+          <div class="svc-card macvlan">
+            <div class="card-title-row">
+              <div class="card-head">
+                <div class="icon-box indigo">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10Z"/></svg>
+                </div>
+                <div>
+                  <div class="card-name">side-gateway · 按需透明旁路由</div>
+                  <div class="card-ip">192.168.1.2 (TUN / :7890 / :9090)</div>
+                </div>
+              </div>
+              <span class="tag indigo">按需 Opt-in</span>
+            </div>
+            <ul class="kv-list">
+              <li><span class="dot indigo"></span><span><strong>内核</strong>：<span class="mono">sing-box 1.14.2</span>，支持网关透明代理 &amp; HTTP/SOCKS5</span></li>
+              <li><span class="dot indigo"></span><span><strong>智能分流</strong>：国内/内网宽带直连 · 广告拦截 · 海外走 Azure Trojan</span></li>
+            </ul>
+          </div>
+        </div>
+
+        <!-- Col 2: Nextcloud Cluster -->
+        <div class="nas-col">
+          <div class="section-chip">Nextcloud 私有云集群（6 容器 · HTTPS-only）</div>
+
+          <div class="svc-card nc">
+            <div class="card-title-row">
+              <div class="card-head">
+                <div class="icon-box indigo">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 10h-1.26A8 8 0 1 0 9 20h9a5 5 0 0 0 0-10Z"/></svg>
+                </div>
+                <div>
+                  <div class="card-name">Nextcloud 35.0.2 + Caddy HTTPS</div>
+                  <div class="card-ip purple">https://gavin-nas.dns.army:8443</div>
+                </div>
+              </div>
+              <span class="tag purple">公网直达</span>
+            </div>
+            <ul class="kv-list">
+              <li><span class="dot indigo"></span><span><strong>唯一入口</strong>：Caddy 2.11.7（<span class="mono">:443/:8443</span>），全面停用明文 HTTP</span></li>
+              <li><span class="dot indigo"></span><span><strong>自动运维</strong>：dynv6 DDNS（每 5 分钟）+ Let's Encrypt 证书自动续期</span></li>
+              <li><span class="dot indigo"></span><span><strong>相册转码</strong>：Memories + <span class="mono">go-vod 0.7.3</span> 实时视频流化</span></li>
+              <li><span class="dot indigo"></span><span><strong>数据层</strong>：MariaDB 10.11 + Redis 6.2（落盘内置 SSD）</span></li>
+            </ul>
+            <div class="mini-chips">
+              <span class="mini-chip indigo">caddy</span>
+              <span class="mini-chip indigo">app (PHP 8.5)</span>
+              <span class="mini-chip indigo">cron</span>
+              <span class="mini-chip indigo">mariadb 10.11</span>
+              <span class="mini-chip indigo">redis 6.2</span>
+              <span class="mini-chip indigo">go-vod</span>
+            </div>
+          </div>
+
+          <div class="svc-card" style="padding: 10px 13px; flex: 0;">
+            <div class="card-title-row" style="margin-bottom:4px;">
+              <span style="font-size:12.5px;font-weight:700;color:#334155;">每周数据库与配置保护（systemd）</span>
+              <span class="tag amber">每周日 03:30</span>
+            </div>
+            <div style="font-size:11.5px;color:var(--text-sub);line-height:1.45;">
+              <span class="mono">nextcloud-backup.timer</span> 仅备份内置 SSD 的 MariaDB（~59MB，6 秒完成）+ 全站配置快照至 4TB 盘（留 60 天）；<strong>不重复备份 RAID 1 用户文件</strong>。
+            </div>
+          </div>
+        </div>
+
+        <!-- Col 3: Jellyfin + Samba -->
+        <div class="nas-col">
+          <div class="section-chip" style="color:var(--purple-tx);background:var(--purple-bg);border-color:#ddd6fe;">家庭影音中心 &amp; 局域网共享</div>
+
+          <div class="svc-card media">
+            <div class="card-title-row">
+              <div class="card-head">
+                <div class="icon-box purple">
+                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polygon points="6 3 20 12 6 21 6 3"/></svg>
+                </div>
+                <div>
+                  <div class="card-name">Jellyfin 12.4.0 · gavin-family</div>
+                  <div class="card-ip purple">http://192.168.1.182:8096</div>
+                </div>
+              </div>
+              <span class="tag purple">QSV 硬解</span>
+            </div>
+            <ul class="kv-list">
+              <li><span class="dot purple"></span><span><strong>核显硬解</strong>：Intel UHD 620 QSV（<span class="mono">/dev/dri/renderD128</span>）</span></li>
+              <li><span class="dot purple"></span><span><strong>编解码</strong>：H.264 / HEVC 10bit / VP9 硬解 + OpenCL HDR 色调映射</span></li>
+              <li><span class="dot purple"></span><span><strong>媒体库</strong>：电影 <span class="mono">/media/movies</span> · 剧集 <span class="mono">/media/tv</span> · 家庭 <span class="mono">/media/family</span></span></li>
+              <li><span class="dot purple"></span><span><strong>节能限流</strong>：开启转码限流 + 4 核 / 4GB 内存上限保护</span></li>
+            </ul>
+          </div>
+
+          <div class="svc-card" style="flex: 0;">
+            <div class="card-title-row" style="margin-bottom:5px;">
+              <div class="card-head">
+                <div class="icon-box amber" style="width:30px;height:30px;">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg>
+                </div>
+                <div>
+                  <div class="card-name" style="font-size:13.5px;">Samba SMB3 局域网共享</div>
+                  <div class="card-ip amber" style="font-size:11.5px;">\\192.168.1.182\media &amp; \shared</div>
+                </div>
+              </div>
+              <span class="tag amber">仅 LAN IPv4</span>
+            </div>
+            <div style="font-size:11.5px;color:var(--text-sub);line-height:1.4;">
+              仅监听 <span class="mono">192.168.1.182:445</span>（禁用公网 IPv6 与 <span class="mono">nmbd</span>），仅允许局域网与 WireGuard 访问；<span class="mono">backups</span> 永不共享。
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Amber Storage Bar -->
+      <div class="storage-strip">
+        <div class="disk-card">
+          <div class="icon-box amber">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="3" y1="12" x2="21" y2="12"/><circle cx="7" cy="8" r="1"/><circle cx="7" cy="16" r="1"/></svg>
+          </div>
+          <div class="disk-body">
+            <div class="disk-title">
+              <span>2TB (1.8TB) USB 3.0 生产盘 · 硬件 RAID 1 双盘镜像</span>
+              <span class="tag amber">5Gbps 直连</span>
+            </div>
+            <div class="disk-meta">
+              设备 <span class="mono">/dev/sdb</span> → <span class="mono">/mnt/nextcloud-usb-data</span>（ext4）· Nextcloud 照片/文件主存储<br/>
+              已配置 udev 自动挂载、空盘保护（<span class="mono">.ncdata</span> 校验）与 <span class="mono">nextcloud-usb-eject</span> 安全弹出
+            </div>
+          </div>
+        </div>
+
+        <div class="disk-card">
+          <div class="icon-box amber">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+          </div>
+          <div class="disk-body">
+            <div class="disk-title">
+              <span>4TB USB 3.0 扩展盘 · ext4（HappyFamily，3.6TB 可用）</span>
+              <span class="tag amber">5Gbps 直连</span>
+            </div>
+            <div class="disk-meta">
+              设备 <span class="mono">/dev/sdc2</span> → <span class="mono">/mnt/hdd-4t</span>（fstab <span class="mono">nofail</span> 防卡开机）· 承载 Jellyfin 影音库 + Samba 共享 + 每周 DB/配置快照，配套 <span class="mono">hdd-4t-safe-eject.sh</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Connector to Bottom Access Layer -->
+    <div class="trunk-row" style="grid-template-columns: 1.15fr 1.35fr 0.85fr; gap: 16px;">
+      <div class="trunk-line">
+        <span class="trunk-badge">A↔B CAT5E 千兆有线（RT-BE86U eth2）</span>
+      </div>
+      <div class="trunk-line" style="--line-phy: transparent;">
+        <div style="position:absolute;top:0;bottom:0;border-left:2.5px dotted var(--line-wifi);"></div>
+        <span class="trunk-badge" style="color:var(--green-tx);border-color:#a7f3d0;background:var(--green-bg);">RT-BE86U Wi-Fi 7 全屋无线覆盖</span>
+      </div>
+      <div class="trunk-line vpn">
+        <span class="trunk-badge purple">外网 5G / 外部 Wi-Fi 加密回连</span>
+      </div>
+    </div>
+
+    <!-- ROW 3: Wired Switch + Wireless Devices + Remote Access -->
+    <div class="row-bottom">
+      <!-- Zone 1: Living Room B Switch -->
+      <div class="zone-card">
+        <div class="card-title-row" style="margin-bottom:0;">
+          <div class="card-head">
+            <div class="icon-box slate">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9"><rect x="2" y="8" width="20" height="8" rx="2"/><path d="M6 12h.01M10 12h.01M14 12h.01M18 12h.01"/></svg>
+            </div>
+            <div>
+              <div class="card-name">客厅电视柜 B · TL-XDR1860</div>
+              <div class="card-ip" style="color:#475569;">192.168.1.253 · 纯二层交换机（关闭 Wi-Fi/DHCP）</div>
+            </div>
+          </div>
+          <span class="tag slate">有线接入</span>
+        </div>
+
+        <div class="device-grid-3">
+          <div class="dev-pill">
+            <div class="dn">PS5 游戏主机</div>
+            <div class="dd">千兆有线低延时<br/><strong style="color:#047857;">豁免游戏过滤</strong></div>
+          </div>
+          <div class="dev-pill">
+            <div class="dn">Switch 主机</div>
+            <div class="dd">在线联机无阻<br/><strong style="color:#047857;">豁免游戏过滤</strong></div>
+          </div>
+          <div class="dev-pill">
+            <div class="dn">电视 &amp; 机顶盒</div>
+            <div class="dd">Jellyfin 4K 影音<br/>内网千兆直播</div>
+          </div>
+        </div>
+        <div style="font-size:11.5px;color:var(--text-muted);background:#f8fafc;border-radius:8px;padding:6px 9px;">
+          预留拓展：A↔D 主卧已预埋网线（待做水晶头），日后可按需有线回程升级 AiMesh 副路由。
+        </div>
+      </div>
+
+      <!-- Zone 2: Wireless Devices -->
+      <div class="zone-card wifi">
+        <div class="card-title-row" style="margin-bottom:0;">
+          <div class="card-head">
+            <div class="icon-box green">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h.01"/><path d="M2 8.82a15 15 0 0 1 20 0"/><path d="M5 12.859a10 10 0 0 1 14 0"/><path d="M8.5 16.429a5 5 0 0 1 7 0"/></svg>
+            </div>
+            <div>
+              <div class="card-name">全屋 Wi-Fi 7 无线接入（TP-LINK_GAVIN）</div>
+              <div class="card-ip green">DNS 自动走 .3 去广告 · 按需切 .2 旁路由</div>
+            </div>
+          </div>
+          <span class="tag green">2.4G / 5G</span>
+        </div>
+
+        <div class="device-grid-3">
+          <div class="dev-pill green">
+            <div class="dn">办公 &amp; 移动设备</div>
+            <div class="dd">书房 E / 客卧 F / 卧室 C·D<br/>电脑、手机、平板</div>
+          </div>
+          <div class="dev-pill green">
+            <div class="dn">青少年设备</div>
+            <div class="dd">成人+游戏网站双层过滤<br/>DNS Director 锁 .3</div>
+          </div>
+          <div class="dev-pill green">
+            <div class="dn">智能家居 / IoT</div>
+            <div class="dd">华为 Home 统一管控<br/>可选 2.4G GAVIN-IoT</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Zone 3: External Remote Access -->
+      <div class="zone-card remote">
+        <div class="card-title-row" style="margin-bottom:0;">
+          <div class="card-head">
+            <div class="icon-box purple">
+              <svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+            </div>
+            <div>
+              <div class="card-name">外网移动回家</div>
+              <div class="card-ip purple">公网零暴露内网服务</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="device-grid-2" style="grid-template-columns:1fr;">
+          <div class="dev-pill purple">
+            <div class="dn">WireGuard VPN（推荐）</div>
+            <div class="dd">手机 <span class="mono">10.6.0.2</span> / 笔记本 <span class="mono">10.6.0.3</span><br/>连上直达路由器、Jellyfin、Samba、AdGuard</div>
+          </div>
+          <div class="dev-pill purple">
+            <div class="dn">Nextcloud 免 VPN 直连</div>
+            <div class="dd"><span class="mono">gavin-nas.dns.army:8443</span>（TLS 证书）</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- Legend Footer -->
+  <div class="footer">
+    <div class="legend">
+      <div class="lg-item"><span class="lg-line"></span><span>物理网线（1000M / 2.5G）</span></div>
+      <div class="lg-item"><span class="lg-line virt"></span><span>Docker lan-macvlan 逻辑隔离网卡</span></div>
+      <div class="lg-item"><span class="lg-line wifi"></span><span>Wi-Fi 无线接入</span></div>
+      <div class="lg-item"><span class="lg-line usb"></span><span>USB 3.0（5Gbps）硬盘直连</span></div>
+      <div class="lg-item"><span class="lg-line vpn"></span><span>外网加密隧道（WireGuard / HTTPS）</span></div>
+    </div>
+    <div class="footnote">快照基线：2026-12-13（Stage 8 完成 · 实测验证） · 文档：nas/HAPPY-FAMILY-DEPLOYMENT.md</div>
+  </div>
+
+</body>
+</html>
