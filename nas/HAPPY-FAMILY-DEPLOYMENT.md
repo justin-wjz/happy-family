@@ -1,147 +1,240 @@
-# 家庭服务器部署、运维与 LLM 接手说明
+# 家庭网络与服务器部署、运维与 LLM 接手说明
 
-> **状态基线：2026-10-07，Asia/Shanghai（UTC+8）。**
-> 当天晚间复核了主机、容器、systemd、挂载、主要配置和软件版本。
-> 对象：`xlucky@192.168.1.182` 上的 Nextcloud、HTTPS、dynv6 DDNS 和 Trojan 客户端。
-> 建议存放位置：`justin-wjz/happy-family/docs/HOME-SERVER-DEPLOYMENT.md`。
+> **状态基线：2026-12-14，Asia/Shanghai（UTC+8）。**
+> 2026-12-13 完成全屋网络升级（阶段 1~8），2026-12-14 完成旁路由 `side-gateway` 升级（对接 Azure `VLESS+Reality` / `Hysteria2` / `Trojan` 三协议、大包下载直连保护、海外 QUIC 拒绝与 MTU 1400 调优、本地内嵌 `MetaCubeXD` 控制面板 `:9090/ui/`）及主路由 RT-BE86U 按设备 MAC 自动下发旁路由白名单（`/jffs/configs/dnsmasq.conf.add`）。
+> 对象：
+> - 家庭网络核心：华为 OptiXstar V271-20（纯桥接光猫）+ 华硕 RT-BE86U（Asuswrt-Merlin `3.0.0.6.102.9_0` 主路由，`192.168.1.1`，开启 WireGuard VPN Server + AiProtection Pro + 网页历史/流量分析 + DNS Director + `dnsmasq` 按 MAC 定向下发旁路由，Broadcom L2/L3 硬件 NAT 加速保持全开）+ 客厅 TP-Link TL-XDR1860（纯二层交换机，`192.168.1.207`）。
+> - NAS 生产主机：`xlucky@192.168.1.182`（弱电箱 A 无显示器 Headless 运行，Nextcloud 35.0.2 + Caddy HTTPS + dynv6 DDNS + 1.8TB USB 3.0 生产盘 + 4TB USB 3.0 影音/备份盘 + Jellyfin 核显硬解 + Samba SMB3 + 每周自动备份 + 旁路由 `side-gateway` `192.168.1.2` + 全屋 DNS `adguardhome` `192.168.1.3`）。
+> - 日常面向家庭成员的精炼操作手册见同目录 `HOME-NETWORK-USER-GUIDE.md`；网络调研与优化报告见 `HOME-NETWORK-AUDIT-REPORT.md`。
 >
-> 这是**已运行系统的交接文档，不是一键重装脚本**。其中版本、IP、证书期限和状态是快照，未来操作前必须重新核实。文档不包含密码、Token、私钥、数据库口令或会话 Cookie；仅凭本文件不能恢复这些凭据。
+> 这是**已运行系统的交接文档，不是一键重装脚本**。其中版本、动态公网 IP、证书期限和状态是快照，未来操作前必须重新核实。文档不包含密码、Token、私钥、宽带账号、数据库口令或会话 Cookie；仅凭本文件不能恢复这些凭据。
 >
-> 目标 GitHub 仓库为公开仓库。本文保留了部署所需的主机名、网络地址、用户名和目录结构，上传前请确认接受公开这些基础设施信息。不要附加服务器上的原始配置、日志或备份。
+> 目标 GitHub 仓库为公开仓库。本文保留了部署所需的主机名、局域网地址、用户名和目录结构，上传前请确认接受公开这些基础设施信息。不要附加服务器或路由器上的原始私密配置、日志或备份。
 
 ## 1. 给接手 LLM 的首要约束
 
-1. **唯一推荐的用户访问入口是 `https://gavin-nas.dns.army:8443`。** 用户已经明确要求关闭 HTTP。不要恢复主机 80 端口发布或路由器的 80/8081 映射，也不要为了证书验证开放 HTTP。
-2. **原始 USB 数据盘仍连接旧主机 `192.168.1.114`。** 新主机通过加密 SMB 挂载使用它。不是已经把 USB 插到了 `.182`。不要关闭旧主机、切断其网络或重新启动其旧 Nextcloud 容器。
-3. 只有新主机上的 Nextcloud 应写入这套生产数据。不要同时启动旧、新两套应用，不要重新初始化现有数据目录。
-4. 用户此前明确选择**不复制、不备份 USB 上的用户数据**。数据库、应用和配置备份保存在内置磁盘；这并不等于完整数据备份。执行大规模数据复制、删除、转换或 USB 搬迁前必须获得新的授权。
+1. **唯一推荐的 Nextcloud 外部访问入口是 `https://gavin-nas.dns.army:8443`。** 用户已明确关闭 HTTP。不要恢复主机 80 端口发布或路由器的 80/8081 映射，也不要为了证书验证开放 HTTP；主路由 RT-BE86U 对公网仅开放 **`TCP 8443 -> 192.168.1.182:443`（Nextcloud HTTPS）** 与 **`UDP 51820`（路由器原生 WireGuard VPN Server `wgs1`）**。
+2. **原始 1.8TB USB 3.0 数据盘已迁移至 `xlucky` 本机直连（`2026-12-13` 完成），并新增 4TB USB 3.0 扩展盘。** 1.8TB 生产盘以 ext4（UUID `c484abec-7a27-4b05-8a9a-d72d0e4c5778`）直连 `/dev/sdb`；4TB 扩展盘以 ext4（卷标 `HappyFamily`，UUID `9ef5d4ca-832a-450b-9345-26a83aa17501`）通过 `nofail` 挂载于 `/mnt/hdd-4t`，用于 Jellyfin 影音库、局域网 SMB3 共享与 Nextcloud 每日凌晨自动本地备份。旧存储主机 `firefly@192.168.1.114` 已安全关机退役，不要恢复旧 SMB 挂载。
+3. 只有 `xlucky` 上的 Nextcloud 应写入 1.8TB 生产数据。拔 1.8TB 盘前必须执行 `/usr/local/bin/nextcloud-usb-eject`；拔 4TB 盘前必须执行 `sudo /usr/local/sbin/hdd-4t-safe-eject.sh`。
+4. **网络速度与低延时是第一优先级。** 任何变更后都必须确认 RT-BE86U `fc status` 保持 `HW Acceleration <Enabled>`（L2 & L3）；AdGuard Home（`192.168.1.3`）严禁开启依赖海外 API 的云端 `safebrowsing`/`parental` 检查（会造成国内解析超时），且必须保持 DHCP 主 `192.168.1.3` + 备 `192.168.1.1` 容灾策略；**PS5 与 Switch 游戏机绝不纳入游戏屏蔽规则**。
 5. MariaDB、应用、缓存、临时文件和日志尽量放内置磁盘。不要把数据库移到 USB；也不要承诺 USB 一定能休眠，索引、预览、同步和后台任务仍可能唤醒它。
-6. Trojan **手动开关、开机默认关闭**。当前 DDNS 已兼容 VPN 开启，不能再按旧说明认定“VPN 开启时 DDNS 必须暂停”。调试需临时开 VPN 时，先确认授权并恢复用户原有状态。
-7. 证书机构继续使用 **Let’s Encrypt**，DNS 使用 **dynv6**。不要未经授权切换 CA、购买域名、开通付费服务或修改 Azure 资源。
-8. 不要输出 `.env`、完整 `config.php`、完整 sing-box 配置、ACME 账户配置或凭据文件。即使某个文件名看起来只是“迁移配置”，也可能包含数据库密码。
-9. 不要为了排错运行 `docker compose down -v`、删除卷、递归 `chown/chmod` 用户数据，或执行历史迁移脚本。迁移已完成至 Nextcloud 35，不应重跑。
-10. 本文中的读操作通常安全；重启、重建容器、改 DNS、换密钥、升级和恢复备份都属于变更操作，需要先评估影响。不要把“阅读交接文档”视为变更授权。
+6. **区分两套代理服务**：
+   - **旁路由透明代理容器 `side-gateway`（`192.168.1.2`，Docker `lan-macvlan`）**：随 Docker 开机自启（`restart: unless-stopped`），采用**按设备白名单（opt-in）**策略；家中绝大多数设备默认仍走主路由 `192.168.1.1` 直连上网，仅路由器 `/jffs/configs/dnsmasq.conf.add` 白名单内设备（自动 DHCP 下发）或手动指向 `192.168.1.2` / `:7890` 的设备走透明分流代理。不要私自修改主路由全屋默认 DHCP 网关为 `192.168.1.2`。
+   - **宿主机 `trojan-vpn.service`**：继续保持**手动开关、开机默认关闭（inactive、boot disabled）**。当前 DDNS 已兼容宿主机 VPN 开启（网卡已切换至 `enp2s0`）。
+7. **弱电箱 Headless 冷启动约束**：`xlucky` 处于无显示器、无 HDMI 欺骗器运行状态（`multi-user.target` + `GRUB_TERMINAL=console` + `GRUB_GFXPAYLOAD_LINUX=text` + 禁止休眠 + `enp2s0` WoL 开启）。不要把 GRUB 改回图形模式 `gfxterm`（会触发 Legacy BIOS Intel VBE 无 EDID 卡死），也不要解除睡眠 target 屏蔽。
+8. 证书机构继续使用 **Let’s Encrypt**，DNS 使用 **dynv6**。不要未经授权切换 CA、购买域名、开通付费服务或修改 Azure 资源。
+9. 不要输出 `.env`、完整 `config.php`、完整 sing-box 配置（含 `/etc/trojan-vpn/config.json` 与 `/srv/side-gateway/config/config.json`）、ACME 账户配置、路由器密码或 PPPoE 凭据。
+10. 不要为了排错运行 `docker compose down -v`、删除卷、递归 `chown/chmod` 用户数据，或执行历史迁移脚本。迁移已完成至 Nextcloud 35，不应重跑。
+11. 本文中的读操作通常安全；重启、重建容器、改路由器 NVRAM、改 DNS、换密钥、升级和恢复备份都属于变更操作，需要先评估影响。不要把“阅读交接文档”视为变更授权。
 
 ## 2. 快速状态表
 
-| 项目 | 当前配置 / 最后确认状态 |
+| 项目 | 当前配置 / 最后确认状态（2026-12-14） |
 | --- | --- |
-| 新主机 | `xlucky@192.168.1.182`，主机名 `xlucky` |
-| 系统 | Ubuntu 24.04.4 LTS，x86_64 |
-| 网络接口 / 网关 | `wlp1s0` / `192.168.1.1` |
-| Docker / Compose | Docker 29.5.3 / Docker Compose v5.1.4 |
-| Nextcloud | 显示版本 35.0.1，内部版本 35.0.1.1；installed=true、maintenance=false、needsDbUpgrade=false |
-| 公网访问 | `https://gavin-nas.dns.army:8443` |
-| Memories | `https://gavin-nas.dns.army:8443/apps/memories/` |
-| Photos | `https://gavin-nas.dns.army:8443/apps/photos/` |
-| 家庭公网 IPv4 | 最后确认 `120.245.103.202`，**动态地址，不是配置常量** |
-| dynv6 zone | `gavin-nas.dns.army`，zone ID `6040363`，目前只配置 IPv4 |
+| 光猫 | 华为 OptiXstar V271-20（`LAN1` 2.5G 纯桥接 `2_INTERNET_B_VID_10`；Wi-Fi 已关闭；`LAN2` 保留 IPTV；`LAN3/LAN4` 保留本地管理） |
+| 主路由 | 华硕 **RT-BE86U**，`192.168.1.1`，Asuswrt-Merlin `3.0.0.6.102.9_0`（PPPoE IPv4+IPv6 拨号 + 全屋 Wi-Fi `TP-LINK_GAVIN` + `/jffs/configs/dnsmasq.conf.add` 按设备 MAC 定向下发旁路由） |
+| 客厅交换机 | TP-Link TL-XDR1860，`192.168.1.207`（纯二层交换模式，Wi-Fi 与 DHCP 均已关闭，经 A↔B CAT5E 上联主路由 `eth2`） |
+| NAS 主机 | `xlucky@192.168.1.182`，主机名 `xlucky`（Intel Core i7-8565U / UHD 620，弱电箱 A 内无显示器运行） |
+| NAS 系统 | Ubuntu 24.04.4 LTS，Linux `6.8.0-155-generic`，x86_64 |
+| NAS 网络接口 / 网关 | **有线 `enp2s0`**（静态 `192.168.1.182/24` + RT-BE86U DHCP 静态绑定，MAC `00:e0:4c:e3:0b:9e`，1000M，WoL 开启）/ `192.168.1.1`；Wi-Fi `wlp1s0` 已禁用 |
+| 旁路由透明代理 | Docker 容器 `side-gateway`（`192.168.1.2`，`lan-macvlan` on `enp2s0`，`sing-box 1.14.2`，国内与大包下载直连 + 海外 Azure `Hysteria2` UDP 443 / `VLESS+Reality` TCP 8443 / 旧 `Trojan` TCP 443 三协议可切换 + 广告拦截 + 海外 QUIC 拒绝 + 内嵌 `MetaCubeXD` 面板 `http://192.168.1.2:9090/ui/`） |
+| 全屋 DNS 与监控 | Docker 容器 `adguardhome`（`192.168.1.3`，`lan-macvlan` on `enp2s0`，30 万+ 本地广告规则、北京移动+阿里/腾讯并行竞速 + 乐观缓存、7 天实时访问日志 + 青少年屏蔽模板；DHCP 下发主 `.3` + 备 `.1`） |
+| WireGuard VPN | RT-BE86U 原生 `wgs1`（`10.6.0.1/32`，公网 `UDP 51820`，`gavin-nas.dns.army:51820`，已配置 `phone` `.2` / `laptop` `.3`） |
+| 家长控制与硬件加速 | RT-BE86U AiProtection Pro + 网页历史（`bwdpi_wh_enable=1`）+ 流量分析（`bwdpi_db_enable=1`）+ DNS Director（`custom1=192.168.1.3`）；实测 Broadcom `HW Acceleration <Enabled>`（L2 & L3）全开；PS5/Switch 不受限 |
+| 4TB 扩展盘与影音/备份 | 4TB USB 3.0 ext4（`/dev/sdc2`，卷标 `HappyFamily`，UUID `9ef5d4ca-832a-450b-9345-26a83aa17501`，`/mnt/hdd-4t`，`nofail`）：Jellyfin（`:8096`，Intel UHD 620 `/dev/dri` 硬解）+ Samba SMB3（仅内网 IPv4 `\\192.168.1.182\{media,shared}`）+ `nextcloud-backup.timer`（每周日 03:30 仅备份内置 SSD 上的 MariaDB 数据库与服务配置，保留 60 天；2TB RAID 1 用户文件不重复备份） |
+| Docker / Compose | Docker `29.5.3` / Docker Compose `v5.1.4` |
+| Nextcloud | 显示版本 **`35.0.2`**，内部版本 `35.0.2.2`；`installed=true`、`maintenance=false`、`needsDbUpgrade=false` |
+| 公网访问 | `https://gavin-nas.dns.army:8443`（Memories: `/apps/memories/`，Photos: `/apps/photos/`） |
+| 家庭公网 IPv4 / IPv6 PD | 最后确认 `120.245.102.107` / `2409:8a00:24d2:2300::/60`（**动态地址，不是配置常量**） |
+| dynv6 zone | `gavin-nas.dns.army`，zone ID `6040363`，目前只更新 IPv4 A 记录 |
 | HTTP | 公网和 LAN 的 Nextcloud HTTP 均已关闭 |
-| TLS | Caddy 2.11.7 + acme.sh 3.1.6 + Let’s Encrypt DNS-01 |
-| DDNS | systemd 定时器，每约 5 分钟执行，已启用开机调度 |
-| 证书检查 | 每天 04:00 起加最多 2 小时随机延迟，支持补执行 |
-| Trojan | sing-box 1.14.2；手动开关，inactive、boot disabled |
-| 旧存储主机 | `firefly@192.168.1.114`，继续提供 SMB 和 USB 存储 |
-| 上游 Trojan 主机 | `azureuser@4.194.215.55`；不是 Nextcloud 的 HTTPS 反代或 DDNS 地址 |
+| TLS | Caddy `2.11.7` + acme.sh `3.1.6` + Let’s Encrypt DNS-01（已自动续期，当前有效期至 `2027-03-08 UTC`） |
+| DDNS | systemd 定时器 `nextcloud-ddns.timer`，每 5 分钟执行，开机自动调度 |
+| 证书检查 | systemd 定时器 `nextcloud-cert-renew.timer`，每天 04:00 起加最多 2 小时随机延迟，支持补执行 |
+| USB 数据存储 | 1.8TB ext4（UUID `c484abec-7a27-4b05-8a9a-d72d0e4c5778`）直连 `xlucky` `/dev/sdb`（USB 3.0 `5000M`，1.1T 已用 / 686G 可用 / 61%） |
+| 宿主机 Trojan 客户端 | `trojan-vpn.service`（sing-box `1.14.2`）；手动开关，inactive、boot disabled |
+| 旧存储主机 | `firefly@192.168.1.114`（已关机退役，RT-BE86U 仍保留其静态绑定 `E6:D1:9E:A3:93:07`） |
+| 上游海外节点 | Azure 东南亚 `gavin-happyfamily.southeastasia.cloudapp.azure.com`（`4.194.215.55`）：`Hysteria2` UDP 443 + `VLESS+Reality` TCP 8443 + 旧 `Trojan` TCP 443（BBR + Accelerated Networking 已开）；仅用于代理出口，不是 Nextcloud 反代 |
 
-`.182` 的局域网地址必须稳定：现有 Docker 端口绑定和路由器 NAT 都依赖它。此前记录的 Wi-Fi MAC 为 `0c:dd:24:1a:48:84`。**尚未确认完成 DHCP 静态租约**；不要在不了解 DHCP/静态地址现状时盲目改路由器。
+`.182` 的局域网地址已通过**双保险固定**：`xlucky` 本机 NetworkManager 有线连接静态配置为 `192.168.1.182/24`，同时主路由 RT-BE86U 已配置 DHCP 静态绑定（`00:E0:4C:E3:0B:9E -> 192.168.1.182`）。主路由 DHCP 地址池已收缩为 `192.168.1.10 ~ 192.168.1.254`，将 `192.168.1.2 ~ 192.168.1.9` 保留给旁路由及基础设施静态使用。
 
-## 3. 总体架构与请求路径
+## 3. 家庭网络总体拓扑、IP 规划与服务总览
+
+### 3.1 全屋网络拓扑（120㎡ 户型）
+
+```text
+中国移动光纤入户（弱电箱 A）
+  │
+  ▼
+华为 OptiXstar V271-20 光猫 [纯桥接模式，Wi-Fi 已关闭]
+  ├─ LAN1 (2.5G, 2_INTERNET_B_VID_10) ══ 2500M ══▶ RT-BE86U eth1 (2.5G WAN, PPPoE IPv4+IPv6)
+  ├─ LAN2 (1G,  3_IPTV_B_VID_1010) ──────────────▶ 保留给 IPTV
+  └─ LAN3/LAN4 (1G) ─────────────────────────────▶ 保留本地管理口
+                                                     │
+  ┌──────────────────────────────────────────────────┘
+  ▼
+华硕 RT-BE86U 主路由 [192.168.1.1 /24 | Merlin 3.0.0.6.102.9_0 | 弱电箱 A]
+  │  DHCP 池: 192.168.1.10 ~ 192.168.1.254（1.2 ~ 1.9 为静态基础设施保留段）
+  │  DHCP DNS: 主 192.168.1.3 (AdGuard Home) + 备 192.168.1.1 (路由器兜底)；移除 IPv6 option6:23 旁路
+  │  公网入站: TCP 8443 -> 192.168.1.182:443 (Nextcloud) | UDP 51820 -> WireGuard Server wgs1 (10.6.0.1/32)
+  │  性能与管控: Broadcom L2/L3 硬件加速全开 | AiProtection Pro + 网页历史 + 流量分析 + DNS Director
+  │
+  ├─ eth0 (10G WAN/LAN 桥接入 br0) ══ 1000M ══▶ xlucky NAS [192.168.1.182 | enp2s0 | 弱电箱 A]
+  │                                               ├─ 本机直连 USB 3.0 (5000M) 1.8TB ext4 生产盘 (/dev/sdb，硬件 RAID 1 双盘镜像)
+  │                                               ├─ 本机直连 USB 3.0 (5000M) 4TB ext4 扩展盘 (/dev/sdc2 -> /mnt/hdd-4t)
+  │                                               │    ├─ Jellyfin 影音库 (:8096, Intel UHD 620 /dev/dri 硬解)
+  │                                               │    ├─ Samba SMB3 共享 (仅 LAN IPv4: \\192.168.1.182\{media,shared})
+  │                                               │    └─ 每周日 03:30 仅备份内置 SSD 的 MariaDB + 配置快照 (保留 60 天，不备份 RAID1 用户文件)
+  │                                               ├─ Nextcloud 35.0.2 + Caddy HTTPS + DB/Redis/Cron/go-vod (6 容器)
+  │                                               ├─ DDNS / 证书自动续期 / USB 热插拔安全弹出 / 每日备份 (systemd)
+  │                                               ├─ Docker lan-macvlan 旁路由: side-gateway [192.168.1.2]
+  │                                               │    └─ 国内与大包直连 / 广告拦截 / 海外 Azure Hysteria2 + VLESS+Reality + Trojan (TUN + :53 + :7890 + :9090/ui/)
+  │                                               └─ Docker lan-macvlan DNS 监控: adguardhome [192.168.1.3]
+  │                                                    └─ 全屋去广告 (30万+本地规则) + 7天实时查询日志 + 青少年模板 (PS5/Switch 豁免)
+  │
+  ├─ eth2 (2.5G LAN2, A↔B CAT5E) ════ 1000M ══▶ 客厅电视柜 B: TP-Link TL-XDR1860 [192.168.1.207]
+  │                                               └─ 纯二层交换机（Wi-Fi/DHCP 关闭）──▶ 电视 / PS5 / 机顶盒
+  │
+  ├─ eth3 (2.5G LAN3) ═══════════════ 1000M ══▶ 智能家居面板 (Smart_HomePanel_10, 192.168.1.242) 等
+  │
+  ├─ eth4 (2.5G LAN4) ═══════════════ 1000M ══▶ 有线桌面终端 (DESKTOP-AR2SLN1, 192.168.1.251)
+  │
+  └─ Wi-Fi: TP-LINK_GAVIN (Smart Connect 2.4G Ch11/20MHz + 5G Ch149/80MHz, WPA2/WPA3)
+       └── 覆盖次卧 C / 主卧 D / 书房 E / 客卧工作间 F / 厨房 G / 卫 H, J（20+ 手机/电脑/家电终端）
+```
+
+### 3.2 核心设备与 IP 分配表
+
+| 位置 | 设备 / 实例 | 角色 | 接口 / MAC | IP 地址 | 状态 |
+| --- | --- | --- | --- | --- | --- |
+| 弱电箱 A | 华为 OptiXstar V271-20 | 纯桥接光猫 | `LAN1` (2.5G 桥接) | 桥接透传（LAN3/4 本地管理 `192.168.1.1`） | 在线 |
+| 弱电箱 A | 华硕 RT-BE86U | 主路由 / 拨号 / DHCP / DNS / Wi-Fi | `eth1` WAN / `br0` LAN | **`192.168.1.1`**（WAN IPv4/IPv6 动态） | 在线 |
+| 弱电箱 A | `side-gateway`（Docker `lan-macvlan`） | 旁路由透明代理（按需接入） | `enp2s0` macvlan 虚拟网卡 | **`192.168.1.2`**（静态保留段） | 在线 |
+| 弱电箱 A | `adguardhome`（Docker `lan-macvlan`） | 全屋 DNS 去广告 / 实时域名监控 / 青少年模板 | `02:42:c0:a8:01:03` (`enp2s0` macvlan) | **`192.168.1.3`**（静态保留段） | 在线 |
+| 弱电箱 A | `xlucky`（Ubuntu 24.04） | NAS 生产服务器（Headless） | `enp2s0` / `00:e0:4c:e3:0b:9e` | **`192.168.1.182`**（本机静态 + DHCP 绑定） | 在线 |
+| 客厅 B | TP-Link TL-XDR1860 | 纯二层千兆交换机 | `60:3a:7c:62:3c:5e` | `192.168.1.207`（DHCP，仅管理用） | 在线 |
+| 弱电箱 / 室内 | 智能家居面板 / 有线终端 | 有线局域网设备 | `eth3` / `eth4` | `192.168.1.242` / `192.168.1.251`（DHCP） | 在线 |
+| 退役备存 | `firefly` | 旧 SMB 存储主机（已关机） | `eth0` / `e6:d1:9e:a3:93:07` | `192.168.1.114`（保留 DHCP 静态绑定） | 已关机退役 |
+| Azure 东南亚 | 上游海外多协议节点 | 海外代理出口（Hysteria2 / VLESS+Reality / Trojan） | 公网 | `4.194.215.55`（UDP 443 / TCP 8443 / TCP 443） | 在线 |
+
+### 3.3 路由器（RT-BE86U `192.168.1.1`）运行的服务与端口
+
+| 服务 / 进程 | 监听端口 / 协议 | 作用域 | 说明 |
+| --- | --- | --- | --- |
+| Web 管理界面（`httpd` / `httpds`） | `TCP 80` / `TCP 8443` | 仅 LAN（`192.168.1.1`） | 路由器管理后台，外网访问已关闭 |
+| Dropbear SSH（`dropbear`） | `TCP 22` | 仅 LAN（`sshd_enable=2`） | 已配置 ED25519 公钥登录 |
+| DNS + DHCP（`dnsmasq`） | `UDP/TCP 53`、`UDP 67` | LAN (`br0`) | `192.168.1.10 ~ 1.254` DHCP 分配；默认下发主 DNS `192.168.1.3` + 备 DNS `192.168.1.1`（`dhcpd_dns_router=0`）；`/jffs/scripts/dnsmasq.postconf` 移除 IPv6 `option6:23` 旁路，原生 IPv6 正常保留；`/jffs/configs/dnsmasq.conf.add` 通过 `tag:lan,tag:sidegw` 为白名单设备（当前含 `Gavin-iPhone17Pro`、`V2429`）自动下发网关与 DNS `192.168.1.2` |
+| WireGuard Server（`wgs1`） | `UDP 51820`（隧道网段 `10.6.0.1/32`） | WAN → LAN | 路由器原生内核级 VPN，公网入口 `gavin-nas.dns.army:51820`，已建 `phone`（`.2`）/ `laptop`（`.3`）两端 |
+| AiProtection Pro + 监控 + DNS Director | 本地 DPI / `iptables` | LAN | 开启恶意网站拦截（`wrs_protect_enable=1`）、网页与 App 过滤（`wrs_app_enable=1`）、流量分析（`bwdpi_db_enable=1`）、网页历史（`bwdpi_wh_enable=1`）与 DNS Director（全局不重定向，`custom1=192.168.1.3` 供按 MAC 锁定青少年设备）；**Broadcom L2/L3 硬件 NAT 加速保持全开** |
+| PPPoE 拨号 & IPv6 Native | `eth1` (2.5G WAN) | WAN | 中国移动宽带 PPPoE IPv4 + IPv6 DHCP-PD `/60`（LAN SLAAC/DHCPv6） |
+| 端口转发（NAT Virtual Server） | **仅 `WAN TCP 8443 -> 192.168.1.182:443`**（外加路由器本机 `UDP 51820`） | WAN → LAN | Nextcloud HTTPS 与 WireGuard 入站通道；`80` / `8081` / `443` 均未放行 |
+| 安全与脚本开关 | — | 全局 | IPv4 防火墙 ON、IPv6 防火墙 ON、UPnP OFF、WPS OFF、JFFS 自定义脚本 ON |
+| 无线网络（`wl0` / `wl1`） | 2.4GHz + 5GHz | 全屋 Wi-Fi | SSID `TP-LINK_GAVIN`，Smart Connect 双频合一，WPA2/WPA3-Personal (AES) |
+
+### 3.4 NAS 服务器（`xlucky`）运行的服务、容器与端口总览
+
+#### 宿主机（`192.168.1.182`）系统服务与监听端口
+
+| 服务 / 单元 | 监听地址与端口 / 触发方式 | 状态 | 用途 |
+| --- | --- | --- | --- |
+| `ssh.service`（OpenSSH） | `0.0.0.0:22`、`[::]:22`（仅 LAN 可达） | active | 远程运维管理（公钥登录） |
+| `nextcloud-data.service` | 开机 / USB 热插拔触发（`oneshot`） | active | 挂载 1.8TB USB 3.0 ext4 并校验 `.ncdata` 守护文件 |
+| `nextcloud.service` | 依赖 `nextcloud-data` + `docker` | active | 管理 Nextcloud 5 个核心业务容器 |
+| `nextcloud-https.service` | 依赖 `nextcloud` + `docker` | active | 管理 Caddy TLS 终止容器 |
+| `nextcloud-ddns.timer` | 每 5 分钟触发 `nextcloud-ddns.service` | active (waiting) | 双源校验家庭公网 IPv4 并更新 dynv6 `gavin-nas.dns.army` |
+| `nextcloud-cert-renew.timer` | 每日 04:00 (+0~2h 随机延迟) | active (waiting) | 通过 acme.sh + dynv6 DNS-01 自动续期 Let's Encrypt 证书 |
+| `nextcloud-usb-hotplug/unplug.service` | udev `99-nextcloud-usb.rules` 触发 | static (按需) | USB 盘热插拔自动启停挂载与服务；手动拔盘用 `nextcloud-usb-eject` |
+| `smbd.service`（Samba SMB3） | 仅 **`192.168.1.182:445/139`**（禁用 IPv6 与 `nmbd`） | active | 局域网读写 4TB 扩展盘 `\\192.168.1.182\media` 与 `\shared`（不含 `backups`） |
+| `nextcloud-backup.timer` | 每周日 03:30 (+0~10m 随机延迟，`ionice -c3` / `nice -n 19`) | active (waiting) | 仅备份内置 SSD 上的 MariaDB 数据库（~59MB）与服务配置快照（保留 60 天约 8 份）；2TB RAID 1 用户文件不重复备份 |
+| `trojan-vpn.service` | 手动 `trojan-vpn on/off` | **inactive (disabled)** | 宿主机级手动 Trojan TUN 客户端（已改为绑定 `enp2s0`，默认关闭） |
+| `docker.service` | 本地 socket | active | 运行全部常驻容器（Nextcloud 6 个 + `side-gateway` + `adguardhome` + `jellyfin`） |
+
+#### Docker 容器服务总表（共 9 个常驻容器）
+
+| 容器名 | 所属 Compose / 网络 | 对外 IP 与端口 | 镜像 | 用途 |
+| --- | --- | --- | --- | --- |
+| **`nextcloud-https-caddy-1`** | `/srv/nextcloud-https/` (`nextcloud-frontend`: `172.19.0.10`) | **`192.168.1.182:443 -> 8443/tcp`**<br>**`192.168.1.182:8443 -> 8443/tcp`** | `alpine@sha256:a2d49ea...` + Caddy `2.11.7` | 唯一对外 HTTPS 入口与 TLS 终止 |
+| **`nextcloud-app-1`** | `/srv/nextcloud/` (`frontend` + `backend`) | 仅容器内 `80/tcp`（不对外发布） | `nextcloud-local:35.0.2-video-php8.5.12-20261026` | Nextcloud 35.0.2 Apache/PHP 主应用 |
+| **`nextcloud-cron-1`** | `/srv/nextcloud/` (`frontend` + `backend`) | 仅容器内 | 同 `app` | Nextcloud `/cron.sh` 后台任务 |
+| **`nextcloud-db-1`** | `/srv/nextcloud/` (`nextcloud-backend`) | 仅内网 `3306/tcp` | `mariadb:10.11`（digest 固定） | Nextcloud 数据库（落盘 `/srv/nextcloud/db-10.11`） |
+| **`nextcloud-redis-1`** | `/srv/nextcloud/` (`nextcloud-backend`) | 仅内网 `6379/tcp` | `redis:6.2-alpine`（digest 固定） | 内存缓存与文件锁 |
+| **`nextcloud-go-vod-1`** | `/srv/nextcloud/` (`nextcloud-backend`) | 仅内网 `47788/tcp` | `nextcloud-local/go-vod:0.7.3-nc35-php8.5.12-20261206` | Memories 视频 HLS 转码服务 |
+| **`side-gateway`** | `/srv/side-gateway/` (**`lan-macvlan`**) | **`192.168.1.2:53/udp+tcp`**（分流 DNS）<br>**`192.168.1.2:7890/tcp`**（HTTP/SOCKS5）<br>**`192.168.1.2:9090/tcp`**（Clash API + 内嵌 `MetaCubeXD` 面板 `/ui/`）<br>**`tun0` (`172.19.0.1/30`, MTU 1400)** L3 透明网关 | `side-gateway/sing-box:1.14.2`（本地构建） | 局域网按设备白名单透明代理旁路由（国内/大包直连 + 海外 Azure Hysteria2 / VLESS+Reality / Trojan + 去广告 + 海外 QUIC 拒绝） |
+| **`adguardhome`** | `/srv/adguard/` (**`lan-macvlan`**) | **`192.168.1.3:53/udp+tcp`**（全屋主 DNS）<br>**`192.168.1.3:80/tcp`**（Web 监控面板） | `adguard/adguardhome:latest` | 全屋低延时去广告（30 万+本地规则、并行竞速 + 乐观缓存、禁用云端 API 阻塞）、7 天实时访问日志与青少年模板（PS5/Switch 豁免） |
+| **`jellyfin`** | `/srv/jellyfin/` (`bridge`) | **`192.168.1.182:8096/tcp`**<br>**`192.168.1.182:7359/udp`**（局域网发现） | `jellyfin/jellyfin:latest` | 家庭影音中心（挂载 `/mnt/hdd-4t/media`，透传 Intel UHD 620 `/dev/dri` 硬件转码，上限 4 核 / 4GB 内存） |
+
+### 3.5 Nextcloud 请求路径与 Docker 网络
 
 ```text
 用户浏览器 / Nextcloud 客户端
-  |
-  | DNS: gavin-nas.dns.army -> 家庭当前公网 IPv4
-  | HTTPS TCP 8443
-  v
-家庭路由器 192.168.1.1
-  | NAT: 公网 8443 -> 192.168.1.182:443
-  v
-192.168.1.182:443
-  | Docker 发布到 Caddy 容器 :8443
-  v
+  │ DNS: gavin-nas.dns.army -> 家庭当前公网 IPv4（LAN 内通过 RT-BE86U NAT Loopback）
+  │ HTTPS TCP 8443
+  ▼
+华硕 RT-BE86U 主路由 (192.168.1.1)
+  │ NAT: 公网 TCP 8443 -> 192.168.1.182:443
+  ▼
+xlucky 192.168.1.182:443（LAN 也可直连 :8443）
+  │ Docker 发布到 Caddy 容器 :8443
+  ▼
 Caddy (nextcloud-https-caddy-1, 172.19.0.10)
-  | 验证过的正式证书；TLS 在这里终止
-  | Docker 内部 HTTP
-  v
+  │ Let's Encrypt 正式证书，TLS 在此终止；转发 Docker 内部 HTTP
+  ▼
 Nextcloud Apache/PHP (nextcloud-app-1)
-  |-- MariaDB 10.11       [内部磁盘]
-  |-- Redis              [Docker 内部网络]
-  |-- cron               [相同应用和数据挂载]
-  |-- go-vod             [内部网络，原始媒体只读，转码缓存内置磁盘]
-  |
-  v
+  ├─ MariaDB 10.11       [内置 SSD: /srv/nextcloud/db-10.11]
+  ├─ Redis 6.2           [Docker 内部网络]
+  ├─ cron                [相同应用和数据挂载]
+  └─ go-vod 0.7.3        [内部网络，原始媒体只读，转码缓存内置 SSD]
+  │
+  ▼
 /mnt/nextcloud-usb-data
-  | SMB 3.1.1 + seal（加密）
-  v
-192.168.1.114 上的原始 USB 数据
+  │ bind mount -> /mnt/nextcloud-usb-root/data
+  ▼
+本机 USB 3.0 直连 1.8TB ext4 硬盘 (/dev/sdb, 5000M SuperSpeed)
 ```
 
-### 3.1 路由器和端口的最终状态
-
-路由器型号：Huawei OptiXstar V271-20。互联网 WAN 项目为 `2_INTERNET_R_VID_10`。
-
-| 外部端口 | 内部目标 | 当前状态 |
+| Docker 网络 | 驱动 / 范围 | 用途 |
 | --- | --- | --- |
-| TCP 80 | 原为 `.182:80` | **映射已删除** |
-| TCP 8081 | 原为 `.182:80` | **映射已删除** |
-| TCP 443 | `.182:443` | 映射保留，但此前外网连通测试未通过 |
-| TCP 8443 | `.182:443` | 已通过外网 HTTPS 访问 |
+| `nextcloud-frontend` | `bridge`，`172.19.0.0/16`，gateway `.1`，`internal=false` | `app`、`cron`、`Caddy`（固定 `172.19.0.10`） |
+| `nextcloud-backend` | `bridge`，`172.18.0.0/16`，gateway `.1`，`internal=true` | `app`、`cron`、`db`、`redis`、`go-vod` |
+| `lan-macvlan` | `macvlan`，`parent=enp2s0`，`192.168.1.0/24`，gw `192.168.1.1` | 专供 `side-gateway` 容器占用独立 LAN IP `192.168.1.2`，与宿主机 `.182` 隔离 |
 
-新主机还直接发布 `.182:8443 -> Caddy:8443`，供 LAN 使用同一 HTTPS 域名和端口时使用。
+Caddy 固定地址为 **`172.19.0.10`**，Nextcloud 信任代理配置依赖它；Caddy 上游使用 `nextcloud-app-1:80`。HTTPS 与旁路由均为独立 Compose 项目；Nextcloud 主应用 systemd 单元只读取明确指定的主 Compose 文件，**不会自动应用任意另存的 override 文件**。
 
-公网 443/80 以前不通，即使存在映射和临时监听也如此；究竟是 ISP 过滤还是路由器保留端口，尚未最终确认。**不能因为保留了 443 映射，就省略访问 URL 中的 `:8443`。**
+## 4. 数据存储与弱电箱 Headless 运行配置
 
-关闭 HTTP 的具体操作已经完成：
+### 4.1 本机 USB 3.0 ext4 直连挂载与热插拔机制
 
-- 从 `/srv/nextcloud/compose.yaml` 的 `app` 中删除 `ports: ["192.168.1.182:80:80"]`。
-- 只重建 `app` 容器；没有重建数据库或移动数据。
-- 从路由器删除 80 和 8081 两条映射，重新读取页面确认只剩 443/8443。
-- 主机不再监听 Nextcloud 的 80 端口；旧 `http://gavin-nas.qicp.vip:8081` 不再可用。
-
-这里“关闭 HTTP”指关闭**用户可访问的明文入口**。Caddy 到 Apache、go-vod 等 Docker 内部 HTTP 仍然存在，没有发布到 LAN/公网；不要直接关闭容器内 Apache 的 80 端口。路由器自身的 LAN 管理网页不属于此次 Nextcloud HTTP 关闭范围。
-
-### 3.2 Docker 网络
-
-| 网络 | 范围 | 用途 |
-| --- | --- | --- |
-| `nextcloud-frontend` | `172.19.0.0/16`，gateway `.1`，internal=false | app、cron、Caddy |
-| `nextcloud-backend` | `172.18.0.0/16`，gateway `.1`，internal=true | app、cron、数据库、Redis、go-vod |
-
-Caddy 固定地址为 **`172.19.0.10`**，Nextcloud 信任代理配置依赖它。app 最近为 `172.19.0.2`，但不应把 app 的动态地址当配置契约；Caddy 上游使用 `nextcloud-app-1:80`。
-
-HTTPS 是独立 Compose 项目，使用已存在的 `nextcloud-frontend` 外部网络。主应用的 systemd 单元只读取明确指定的主 Compose 文件，**不会自动应用任意另存的 override 文件**。
-
-## 4. 数据存储：最容易误判的部分
-
-### 4.1 当前 USB/SMB 关系
+原始 1.8TB USB 硬盘已于 `2026-12-13` 从旧机 `firefly@192.168.1.114` 物理搬迁至弱电箱 A 内 `xlucky` 主机直连，彻底消除中间 SMB 网络跳点。
 
 | 位置 | 含义 |
 | --- | --- |
-| 旧机 `/media/firefly/nas` | 原始 USB 的挂载点，历史确认 UUID `c484abec-7a27-4b05-8a9a-d72d0e4c5778` |
-| `//192.168.1.114/nextcloud-migration` | 原有 Nextcloud 数据的 SMB share |
-| 新机 `/mnt/nextcloud-usb-data` | 生产数据挂载，rw、SMB 3.1.1、seal |
-| app/cron `/var/www/html/data` | 绑定生产挂载，保持迁移前容器数据路径 |
-| go-vod `/var/www/html/data` | 相同数据，只读绑定 |
-| `/home/xlucky/nextcloud-readonly` | 给普通用户浏览用的独立只读 SMB 挂载 |
+| `/dev/disk/by-uuid/c484abec-7a27-4b05-8a9a-d72d0e4c5778` | 原始 1.8TB ext4 USB 3.0 数据盘（`/dev/sdb`，SuperSpeed `5000M`） |
+| `/mnt/nextcloud-usb-root` | USB 盘根目录挂载点（`ext4`，`rw,nosuid,nodev,noexec,relatime`） |
+| `/mnt/nextcloud-usb-data` | 生产数据 bind 挂载（来自 `/mnt/nextcloud-usb-root/data`，保留 `uid/gid 33:33` `www-data` 属主） |
+| `app`/`cron` `/var/www/html/data` | 绑定 `/mnt/nextcloud-usb-data`，保持容器内数据路径不变 |
+| `go-vod` `/var/www/html/data` | 绑定 `/mnt/nextcloud-usb-data`（只读 `ro`） |
+| `/home/xlucky/nextcloud-readonly` | 给普通用户浏览用的独立只读 bind 挂载（`ro`） |
 
-生产挂载使用 uid/gid 33（www-data）；此前配置的文件/目录模式分别为 0660/0770，并有 hard、nosuid、nodev、noexec 等限制。挂载凭据仅保存在 root 私有文件：
+核心保护与热插拔组件：
 
-```text
-/srv/nextcloud-migration/secrets/smb.credentials
-```
+- `/srv/nextcloud-migration/mount-data.sh`：最多等待 30 秒检测 UUID 设备，挂载 `/mnt/nextcloud-usb-root`，bind 挂载生产数据与只读视图，并校验 `.ncdata` 中包含 `# Nextcloud data directory` 守护标记；若盘未接入则拒绝启动 Nextcloud，防止把空目录初始化为新实例。
+- `/srv/nextcloud-migration/umount-data.sh`：按顺序卸载只读视图、生产数据 bind 挂载与根挂载点。
+- `/etc/udev/rules.d/99-nextcloud-usb.rules`：设置 `UDISKS_AUTO=0`（防止桌面自动挂载抢占），插盘触发 `nextcloud-usb-hotplug.service` 自动挂载并拉起 Nextcloud + HTTPS，意外断盘触发 `nextcloud-usb-unplug.service` 清理状态。
+- `/usr/local/bin/nextcloud-usb-eject`：计划内安全拔盘命令（顺序停止 HTTPS → Nextcloud → 卸载挂载点 → `sync` → `udisksctl power-off` 停转磁头）。
 
-`nextcloud-data.service` 调用 `/srv/nextcloud-migration/mount-data.sh`，`nextcloud.service` 启动前再次调用该脚本并检查 `.ncdata`。
+### 4.1.1 4TB 扩展盘（`/mnt/hdd-4t`）、SMB3 共享与数据库/配置每周备份
 
-容器入口 `/srv/nextcloud/nextcloud-launch` 会检查 `/var/www/html/data/.ncdata` 中存在完整的一行：
+4TB USB 3.0 扩展盘（`/dev/sdc2`，卷标 `HappyFamily`，`ext4`，UUID `9ef5d4ca-832a-450b-9345-26a83aa17501`）已通过 `/etc/fstab`（`defaults,noatime,nofail,x-systemd.device-timeout=15`）永久挂载至 `/mnt/hdd-4t`，即使拔盘也不会阻塞宿主机开机。
 
-```text
-# Nextcloud data directory
-```
+| 目录 / 脚本 | 用途 |
+| --- | --- |
+| `/mnt/hdd-4t/media/{movies,tv,family}` | Jellyfin 家庭影音库与 Samba `[media]` 共享目录 |
+| `/mnt/hdd-4t/shared` | 家庭内网大文件共享 Samba `[shared]` 目录 |
+| `/mnt/hdd-4t/backups/nextcloud/{db,config}` | 内置 SSD 上的 MariaDB 数据库与服务配置每周备份（**严禁**通过 Samba 共享） |
+| `/usr/local/sbin/hdd-4t-safe-eject.sh` | 4TB 盘计划内安全弹出脚本（停 Jellyfin + Samba → `umount /mnt/hdd-4t` → `udisksctl power-off`） |
+| `/usr/local/sbin/nextcloud-backup.sh` + `nextcloud-backup.timer` | 每周日 `03:30`（`Nice=19`、`IOSchedulingClass=idle`）执行 MariaDB 一致性逻辑备份（~59MB，约 6 秒）+ Nextcloud/Caddy/AdGuard/Jellyfin 配置快照（保留 60 天约 8 份）；2TB Nextcloud 盘已是硬件 RAID 1 双盘镜像，不重复备份用户文件 |
 
-现代 `.ncdata` 还可能有其他内容，不要要求整个文件等于这一行。挂载缺失时应拒绝启动，而不是把空目录初始化为新的 Nextcloud 数据目录。
-
-**依赖不等于全自动故障恢复**：systemd 的 `BindsTo` 能跟随相关单元状态；SMB 连接失效却未改变单元状态时，不能假定它会自动识别全部存储故障。
+Samba SMB3（`smbd.service`）仅监听局域网 IPv4（`interfaces = 127.0.0.1 192.168.1.182`、`bind interfaces only = yes`，禁止公网 IPv6 监听并禁用 `nmbd`），`hosts allow = 192.168.1.0/24 10.6.0.0/24 127.0.0.1`（仅内网与 WireGuard VPN 可达）。
 
 ### 4.2 内置磁盘上的实际目录
 
@@ -151,29 +244,28 @@ HTTPS 是独立 Compose 项目，使用已存在的 `nextcloud-frontend` 外部�
 | **`/srv/nextcloud/db-10.11`** | 当前 MariaDB 10.11 实际数据目录 |
 | `/srv/nextcloud/logs` | Nextcloud/audit 日志，容器内 `/var/log/nextcloud` |
 | `/srv/nextcloud/memories-cache` | go-vod 转码缓存，容器内 `/cache` |
-| `/srv/nextcloud-migration` | 迁移记录、历史快照、存储保护脚本、数据库/SMB secret |
+| `/srv/nextcloud-migration` | 迁移记录、历史快照、USB 挂载/卸载脚本、备份（含 `pre-usb-direct-20261212` / `pre-headless-20261213`） |
 | `/srv/nextcloud-https` | HTTPS、DDNS、ACME、证书、相关备份 |
+| `/srv/side-gateway` | 旁路由透明代理 Compose、Dockerfile、本地 `.srs` 规则集与 sing-box 配置 |
+| `/srv/adguard` | AdGuard Home（`192.168.1.3`）Compose、配置、本地规则与 7 天查询日志 |
+| `/srv/jellyfin` | Jellyfin（`:8096`）Compose、配置与转码缓存 |
 | Docker 本地卷 `/data` | Redis 当前使用本地匿名卷；不要误删 |
 
 旧交接文档可能写 `/srv/nextcloud/db`。**当前数据库绑定是 `db-10.11`**，不要把旧目录当现用数据库恢复或删除。
 
-appdata/预览等仍可能在数据目录中；“数据库在内置盘”不代表 USB 没有后台访问。
-
 ### 4.3 只读视图与账号权限
 
-只读视图的单元为：
+- `/home/xlucky/nextcloud-readonly` 由 `mount-data.sh` 以只读 bind 方式提供（已移除旧 CIFS systemd `.mount` 单元，消除启动循环依赖）。
+- 此前用户授权将 `xlucky` 加入 `www-data` 组，因此 `xlucky` 账号本身**并非全局只读**；日常仍应通过 Nextcloud 管理文件，避免在宿主机直接改动原始照片、版本与回收站。
 
-```text
-/etc/systemd/system/home-xlucky-nextcloud\x2dreadonly.mount
-```
+### 4.4 弱电箱无显示器（Headless）冷启动加固
 
-它使用 uid/gid 1000、file_mode=0400、dir_mode=0500，挂载本身为 ro。
+`xlucky` 硬件为 Intel Core i7-8565U（UHD 620）+ Legacy BIOS（AMI 5.13），此前默认图形化 GRUB（`gfxterm`）在无显示器/无 EDID 时会卡死在内核启动前。已通过纯软件配置彻底解决，**无需插 HDMI 欺骗器**，并已通过拔掉显示器后的真实远程 `sudo reboot` 冷启动验证（20 秒内 1000M 重新上线）：
 
-后来用户明确授权把 `xlucky` 加入 `www-data` 组。因此：
-
-- `/home/xlucky/nextcloud-readonly` 仍只读。
-- `xlucky` 账号**并非全局只读账号**，它也可能直接写入生产数据路径。
-- 尽量通过 Nextcloud 管理文件；不要在宿主机直接改原始照片、版本和回收站，再靠全盘扫描补救。
+- systemd 默认目标切换为 `multi-user.target`（开机不启动图形桌面 `gdm3`）。
+- 屏蔽全部睡眠目标：`sleep.target`、`suspend.target`、`hibernate.target`、`hybrid-sleep.target`。
+- `/etc/default/grub` 关键项：`GRUB_TERMINAL=console`、`GRUB_GFXPAYLOAD_LINUX=text`、`GRUB_TIMEOUT=2`、`GRUB_RECORDFAIL_TIMEOUT=3`、`GRUB_CMDLINE_LINUX_DEFAULT=""`（内核启动后仍正常加载 `i915` 核显驱动，不影响后续硬件转码）。
+- 有线网卡 `enp2s0` 已开启 Wake-on-LAN（`Wake-on: g`，MAC `00:e0:4c:e3:0b:9e`）；无线网卡 `wlp1s0` 已通过 `nmcli radio wifi off` 关闭。
 
 ## 5. Nextcloud 容器、镜像与启动依赖
 
@@ -187,11 +279,11 @@ appdata/预览等仍可能在数据目录中；“数据库在内置盘”不代
 
 | Compose service / 容器 | 镜像 | 用途 |
 | --- | --- | --- |
-| `app` / `nextcloud-app-1` | `nextcloud-local:35.0.1-video-20261006` | Apache/PHP，Nextcloud 35.0.1 |
-| `cron` / `nextcloud-cron-1` | 同 app | `/cron.sh` 后台任务 |
+| `app` / `nextcloud-app-1` | `nextcloud-local:35.0.2-video-php8.5.12-20261026` | Apache/PHP 8.5.12，Nextcloud 35.0.2 |
+| `cron` / `nextcloud-cron-1` | 同 `app` | `/cron.sh` 后台任务 |
 | `db` / `nextcloud-db-1` | `mariadb:10.11`，有 digest 固定 | 数据库 |
 | `redis` / `nextcloud-redis-1` | `redis:6.2-alpine`，有 digest 固定 | 缓存/锁相关服务 |
-| `go-vod` / `nextcloud-go-vod-1` | `nextcloud-local/go-vod:0.4.2-nc35` | Memories 视频转码 |
+| `go-vod` / `nextcloud-go-vod-1` | `nextcloud-local/go-vod:0.7.3-nc35-php8.5.12-20261206` | Memories 视频转码 |
 
 固定的上游镜像：
 
@@ -214,14 +306,15 @@ redis:6.2-alpine@sha256:b362b5dff9d14d961dc3352db4776aba6a8c53ca2661d7c74ad2c121
 ### 5.1 systemd 生命周期
 
 ```text
-网络可用
-  └─ nextcloud-data.service（确认并挂载原存储）
+本地存储与 udev 就绪（local-fs.target + systemd-udev-settle.service）
+  └─ nextcloud-data.service（等待并挂载本机 USB 3.0 ext4 + 校验 .ncdata）
        └─ nextcloud.service（主 Compose）
             └─ nextcloud-https.service（独立 HTTPS Compose）
 ```
 
 关键行为：
 
+- `nextcloud-data.service` 已移除对网络/CIFS 的依赖，改为依赖本机存储就绪。
 - `nextcloud.service`：Requires Docker 和数据单元；BindsTo 数据单元；PartOf Docker。
 - `nextcloud-https.service`：Requires Docker 和 Nextcloud；PartOf Docker/Nextcloud。
 - 这些是 `Type=oneshot`、`RemainAfterExit=yes`，正常显示 `active (exited)`；长期工作的实际进程在容器内。
@@ -304,7 +397,7 @@ activity_expire_days = 10000
 | Memories | 9.0.1 |
 | Preview Generator | 5.15.0 |
 | FFmpeg | 7.1.5（容器包版本 `7.1.5-0+deb13u1`） |
-| go-vod | 本地镜像 `0.4.2-nc35`，当前健康 |
+| go-vod | 本地镜像 `0.7.3-nc35-php8.5.12-20261206`，当前健康 |
 | 硬件加速 | VAAPI=false、NVENC=false；当前主要是 CPU 转码 |
 
 关键设置：
@@ -405,13 +498,13 @@ https://gavin-nas.dns.army:8443 {
 
 固定证书身份：`gavin-nas.dns.army`。证书不绑定某个公网 IP，DDNS 更新地址不需要重新签发证书。
 
-最近正式证书：
+最近正式证书（已于 2026-12-08 自动完成首次续期验证）：
 
 ```text
-签发完成：2026-10-07 17:48（北京时间）
+生效时间（NotBefore）：2026-12-08 20:09:01 UTC
+到期时间（NotAfter） ：2027-03-08 20:09:00 UTC
 Issuer：Let's Encrypt / YE2
 SAN：gavin-nas.dns.army
-NotAfter：2027-01-05 08:49:26 UTC
 ```
 
 未来读取 live certificate 为准。没有使用自签或 staging 证书作为正式入口。
@@ -651,14 +744,16 @@ ipinfo.io
 dynv6.com
 ```
 
-新增 outbound：
+新增 outbound（2026-12-12 有线迁移后已由 `wlp1s0` 切换为 `enp2s0`）：
 
+```json
 {
   "type": "direct",
   "tag": "ddns-direct",
-  "bind_interface": "wlp1s0",
+  "bind_interface": "enp2s0",
   "domain_resolver": "ddns-dns"
 }
+```
 
 新增 DNS server：
 
@@ -721,7 +816,39 @@ dynv6.com
 
 VPN 活跃时的安全检查读取磁盘上的预期策略，不是万能的运行态证明。修改 sing-box 文件后，要先 `sing-box check`，再在批准的维护窗口重启活跃的服务并验证。只改文件、不重载，可能导致磁盘和运行态不一致。
 
-如果更改 Wi-Fi 接口、上游 VPN 地址、域名列表或 sing-box 规则顺序，需要同时检查 `vpn_policy.py` 和 `ddns.py`，不能只改其中一个。
+如果更改网卡接口（当前 `enp2s0`）、上游 VPN 地址、域名列表或 sing-box 规则顺序，需要同时检查 `vpn_policy.py` 和 `ddns.py`，不能只改其中一个。
+
+### 11.5 旁路由透明代理容器（`side-gateway`，`192.168.1.2`）
+
+2026-12-13 在 `xlucky` 上部署独立 Docker `macvlan` 旁路由容器 **`side-gateway`**，2026-12-14 升级为多协议架构与本地可视化面板，与宿主机 `.182` 及 Nextcloud HTTPS（8443）完全网络隔离：
+
+- **工作目录与镜像**：`/srv/side-gateway/`（`compose.yaml`、`entrypoint.sh`、`build/Dockerfile`、`rules/*.srs`、`ui/` 内嵌 `MetaCubeXD` 静态文件与 `config.js`、`data/cache.db`、`config/config.json` 权限 `0600`）；本地构建镜像 `side-gateway/sing-box:1.14.2`（含 `with_utls` 与 `with_quic`）。
+- **网络与 IP**：独立外部 Docker 网络 `lan-macvlan`（`driver=macvlan`, `parent=enp2s0`, `subnet=192.168.1.0/24`, `gateway=192.168.1.1`），容器固定 IP **`192.168.1.2`**，位于主路由 RT-BE86U 预留的静态段（DHCP 池 `192.168.1.10 ~ 1.254`），`restart: unless-stopped` 开机自启。
+- **防单臂重定向与 MTU 调优**：容器内关闭 `send_redirects=0` 与 `rp_filter=0`；`tun0`（`172.19.0.1/30`）MTU 设为 **`1400`**，避免中国移动 PPPoE（1492）叠加代理隧道产生 UDP 分片。受 Linux `macvlan` 内核隔离特性影响，宿主机 `xlucky`（`.182`）无法直接访问 `.2`，保证 Nextcloud 与 DDNS 零干扰。
+- **提供端口与管理界面**：
+  - L3 透明网关：`tun0` + `auto_route` + `auto_redirect`（`nftables inet sing-box` prerouting）
+  - 分流 DNS：`192.168.1.2:53`（UDP/TCP，全局 `strategy: ipv4_only` 防止 IPv6 绕过代理）
+  - 混合 HTTP/SOCKS5 代理：`192.168.1.2:7890`（TCP，适合装有企业 VPN / GSA 的办公电脑按浏览器接入）
+  - 本地 Web 控制面板与 Clash API：**`http://192.168.1.2:9090/ui/`**（挂载 `/srv/side-gateway/ui:/etc/sing-box/ui:ro`，预置 `config.js` 自动连接 `http://192.168.1.2:9090`，无外网依赖）
+- **上游多协议出站与分组**（均指向 Azure 东南亚 `gavin-happyfamily.southeastasia.cloudapp.azure.com` / `4.194.215.55`）：
+  - `azure-hy2-game`：`Hysteria2` UDP 443（正式 Let's Encrypt 证书，ALPN `h3`，单隧道多路复用；晚高峰实测吞吐显著优于 TCP 节点）
+  - `azure-vless-reality`：`VLESS + Reality` TCP 8443（`xtls-rprx-vision` + uTLS `chrome`，抗封锁与抗 UDP 限速主力备选）
+  - `trojan-out`：旧 `Trojan` TCP 443（回退保留）
+  - **可切换选择组（`:9090/ui/` 持久化在 `cache.db`）**：
+    - `proxy`（日常手机/电脑海外主力组）：可选 `azure-vless-reality` / `azure-hy2-game` / `trojan-out`（当前活跃 `azure-hy2-game`）
+    - `ps5-game`（PS5 `192.168.1.5/32` 专用游戏组）：默认 `azure-hy2-game`，可选 `azure-vless-reality` / `trojan-out` / `direct`
+- **智能分流、大包保护与加速规则**（按优先级自上而下）：
+  1. **广告拦截**：`geosite-category-ads-all.srs` → DNS 与路由层直接 `reject`。
+  2. **大包下载直连（保护 Azure 100 GB/月免费出站额度）**：`dl.playstation.net`、`steamcontent.com`、`dl.delivery.mp.microsoft.com`、`swcdn.apple.com`、`updates-http.cdn-apple.com` → DNS 走 `cn-dns`，路由走 `direct`。
+  3. **内网与国内直连**：私网 IP、`gavin-nas.dns.army`、`gavin-happyfamily.southeastasia.cloudapp.azure.com`、`geosite-cn.srs`、`geosite-geolocation-cn.srs`、`geoip-cn.srs` → `direct`（DNS 走 AliDNS DoH `223.5.5.5`）。
+  4. **PS5 专属规则**：`source_ip_cidr: ["192.168.1.5/32"]` → `ps5-game`（保留游戏 UDP 加速）。
+  5. **海外浏览器 QUIC 立即拒绝**：`protocol: "quic"` 与 `network: "udp", port: 443` → `reject`（位于国内直连和 PS5 规则之后，消除 Safari/Chrome 访问 Google/YouTube 时 QUIC 卡顿回退，国内 App QUIC 与 PS5 不受影响）。
+  6. **其余海外流量**：兜底走 `proxy`（DNS 走经由 `proxy` 的 Cloudflare DoH `1.1.1.1`）。
+- **接入方式（默认全屋直连 `192.168.1.1`，按设备白名单 opt-in）**：
+  - **方式 A（推荐，路由器免配置自动下发）**：在 RT-BE86U `/jffs/configs/dnsmasq.conf.add` 中添加 `dhcp-host=<MAC>,set:sidegw,<Name>` 并执行 `service restart_dnsmasq`，终端保持 DHCP 自动获取即可（手机需对家里 Wi-Fi 关闭随机 MAC）。
+  - **方式 B（PS5 专用静态配置或路由器固定 `.5`）**：IP `192.168.1.5/24`、网关 `192.168.1.2`、DNS `192.168.1.2`（备 `192.168.1.1`）。
+  - **方式 C（办公电脑仅代理端口）**：不改网关，浏览器/系统代理指向 **`192.168.1.2:7890`**，避免与企业 VPN / Global Secure Access 冲突。
+- **修改配置重载注意**：`/srv/side-gateway/config/config.json` 为单文件只读挂载，修改前先 `sing-box check` 校验，替换文件后需执行 `sudo docker compose -f /srv/side-gateway/compose.yaml up -d --force-recreate` 刷新 inode 绑定。
 
 ## 12. 日常维护：建议直接使用的命令
 
@@ -744,9 +871,16 @@ trojan-vpn status
 sudo docker compose --env-file /srv/nextcloud/.env \
   -f /srv/nextcloud/compose.yaml ps
 sudo docker compose -f /srv/nextcloud-https/compose.yaml ps
+sudo docker compose -f /srv/side-gateway/compose.yaml ps
 
-findmnt /mnt/nextcloud-usb-data
+findmnt /mnt/nextcloud-usb-root /mnt/nextcloud-usb-data /home/xlucky/nextcloud-readonly
 sudo docker exec -u www-data nextcloud-app-1 php occ status
+
+# 计划内安全拔出 USB 硬盘（务必使用此脚本，切勿直接断电拔盘）
+sudo /usr/local/bin/nextcloud-usb-eject
+
+# 查看旁路由日志与健康状态
+sudo docker compose -f /srv/side-gateway/compose.yaml logs --tail 50 side-gateway
 
 curl --fail --show-error --silent \
   https://gavin-nas.dns.army:8443/status.php
@@ -856,6 +990,8 @@ sudo docker compose --env-file /srv/nextcloud/.env \
 /srv/nextcloud-https/certs/key.pem
 /srv/nextcloud-https/backups/
 /etc/trojan-vpn/config.json
+/srv/side-gateway/config/config.json
+/srv/adguard/conf/AdGuardHome.yaml
 ```
 
 尤其不要把“整个 `/srv/nextcloud-https` 打包上传 GitHub”当成部署文档交付。它包含 Token、ACME 账户密钥、TLS 私钥以及带口令的备份。
@@ -926,7 +1062,8 @@ HTTPS/路由变更前的私有备份示例：
 | DDNS 报策略不匹配 | sing-box 实际配置与 `vpn_policy.py` 是否一致、服务是否已重载 | 不要删掉保护检查硬写 DNS |
 | VPN 开启后 IP 查询异常 | 白名单精确域名、TLS sniff、ddns-direct、直连 DoH、网卡名 | 不要只靠 curl 绑定接口 |
 | HTTPS 502 | app 是否就绪、Docker network、上游名字、数据挂载、DB/Redis | 不要只重载证书 |
-| 数据目录缺失 / 容器拒绝启动 | 旧 `.114`、SMB、USB UUID、挂载和 `.ncdata` | 不要新建空数据目录或删除保护入口 |
+| 数据目录缺失 / 容器拒绝启动 | 本机 USB 3.0 连接（`lsblk` / `lsusb -t`）、UUID、`/mnt/nextcloud-usb-root` 挂载和 `.ncdata` | 不要新建空数据目录或删除保护入口 |
+| 旁路由无法访问或客户端走不通 | `docker ps`、`side-gateway` 日志、主路由 DHCP 是否冲突、`send_redirects` 是否为 0、Azure `4.194.215.55:443` 连通性 | 不要把全屋默认 DHCP 网关盲目切到 `.2` |
 | CLI 链接仍指向旧 HTTP | 用 occ 读取有效值，检查后加载的 config 覆盖文件 | 不要只看主 config.php |
 | 视频有声音无画面 | 是否在独立 Memories；go-vod、FFmpeg、HLS、CPU 转码 | 不要批量重编码/覆盖原文件 |
 | 证书续期失败 | 正式 CA endpoint、DNS API、TXT 传播、限额、reload hook | 不要用 staging 证书或 curl -k 掩盖 |
@@ -945,22 +1082,37 @@ HTTPS/路由变更前的私有备份示例：
 
 域名已恢复并不等于免费 DNS 有 SLA。今后有故障要重新区分权威记录、缓存解析器、DDNS 进程、NAT 和应用层。
 
-### 14.2 已知待办，不要说成已经完成
+### 14.2 已知待办与已完成里程碑
 
-- 确认并记录 `.182` 的 DHCP 保留或静态地址策略。
-- 物理搬迁 USB 到新机尚未完成；需要单独停写、切换挂载和一致性计划。
-- 尚未建立并验证新的持续数据库/应用备份及异地恢复演练。
-- 用户要求不备份 USB 的决定仍有效，但存在数据丢失风险。
+**2026-12-13 已完成并实测验证的里程碑**：
+
+- [x] 光猫华为 V271-20 改纯桥接（2.5G `LAN1`）并关闭光猫 Wi-Fi，主路由华硕 RT-BE86U 刷原版梅林 `3.0.0.6.102.9_0` 接管 PPPoE IPv4+IPv6 拨号与全屋 Wi-Fi。
+- [x] 客厅 B TP-Link TL-XDR1860 改为纯二层交换机（关闭 Wi-Fi/DHCP），经 A↔B CAT5E 上联 RT-BE86U `eth2`。
+- [x] `.182` 已切换有线 `enp2s0` 并在本机与 RT-BE86U 完成双重静态 IP 绑定（`00:E0:4C:E3:0B:9E -> 192.168.1.182`）。
+- [x] 1.8TB USB 3.0 数据盘已物理迁移至 `xlucky` 本机直连（5000M SuperSpeed），配置 udev 热插拔与安全弹出脚本，旧机 `.114` 安全退役。
+- [x] `xlucky` 完成无显示器、无 HDMI 欺骗器的弱电箱 Headless 冷启动加固，实测远程重启 20 秒恢复上线。
+- [x] Let's Encrypt 证书已通过自动续期定时任务成功续期至 `2027-03-08 UTC`。
+- [x] 部署隔离的 Docker `macvlan` 旁路由透明代理 `side-gateway`（`192.168.1.2`），完成国内直连 / 海外 Trojan / 去广告实测验证。
+- [x] 开启 RT-BE86U 原生 WireGuard VPN Server `wgs1`（`10.6.0.1/32`，`UDP 51820`），生成 `phone`/`laptop` 双模式客户端配置（私密存放本地，不入库）。
+- [x] 4TB USB 3.0 扩展盘（`/dev/sdc2`，UUID `9ef5d4ca-832a-450b-9345-26a83aa17501`）格式化为 `ext4` 并配置 `nofail` 永久挂载（`/mnt/hdd-4t`）、仅内网 IPv4 Samba SMB3 共享（`media`/`shared`）、Jellyfin 核显硬解影音库（`:8096`）以及每周日 03:30 仅备份内置 SSD 的 MariaDB 数据库与服务配置（保留 60 天，实测 6 秒完成，不重复备份 2TB 硬件 RAID 1 用户文件）。
+- [x] 部署 `adguardhome`（`192.168.1.3`，`lan-macvlan`）接管全屋主 DNS（30 万+ 本地规则、并行竞速 + 乐观缓存、禁用云端 API 阻塞），RT-BE86U 下发主 `.3` + 备 `.1` 容灾并移除 IPv6 `option6:23` 旁路，同时开启 AiProtection Pro + 网页历史 + 流量分析 + DNS Director（`custom1=192.168.1.3`）并预建青少年屏蔽模板（显式豁免 PS5 与 Switch）；实测 Broadcom `HW Acceleration <Enabled>`（L2 & L3）保持全开。
+
+- [x] **2026-12-14**：升级 `side-gateway` 对接 Azure `gavin-ubuntu` 三协议（`Hysteria2` UDP 443 + `VLESS+Reality` TCP 8443 + 旧 `Trojan` 回退），新增 `proxy` / `ps5-game` 可切换组、大包下载直连（保护 Azure 100GB/月免费出站）、海外 QUIC 拒绝与 `tun0` MTU 1400 调优，并在容器内部署本地 `MetaCubeXD` 控制面板（`http://192.168.1.2:9090/ui/`）。
+- [x] **2026-12-14**：在 RT-BE86U 启用 `/jffs/configs/dnsmasq.conf.add`（`tag:lan,tag:sidegw`）按设备 MAC 自动下发旁路由网关与 DNS，已接入 `Gavin-iPhone17Pro` 与 `V2429` 测试通过，其余全屋设备保持默认直连不受影响。
+
+**剩余待办 / 可选后续优化（不要说成已经完成）**：
+
+- **RT-BE86U 2.4G IoT 独立 Wi-Fi（`GAVIN-IoT`）**：因 Merlin 3006.x 使用新版 SDN 多表联动架构，建议直接在路由器 Web 后台 `网络（Guest Network Pro）→ 添加 IoT 网络` 创建仅 2.4GHz 的 `GAVIN-IoT`，避免手工改底层 `sdn_rl` 影响现有 `TP-LINK_GAVIN`。
+- **青少年设备绑定**：拿到青少年手机/平板/电脑的 MAC 与固定 IP 后，在 RT-BE86U `AiProtection → 家长控制 → 网页与 App 过滤器` 勾选成人+游戏、在 `LAN → DNS Director` 锁定 `Custom 1 (192.168.1.3)`，并将 AdGuard Home 中 `Teen-Template` 的占位 IP `192.168.1.9` 替换为该设备 IP（PS5 与 Switch 勿加入）。
+- **PS5 接入路由器自动名单**：待获取 PS5 网卡 MAC 后，可直接在 `/jffs/configs/dnsmasq.conf.add` 添加固定 `192.168.1.5` + `set:sidegw`，实现 PS5 零配置开机自动加速。
+- `/srv/side-gateway/rules/*.srs` 规则集目前为静态下载，尚未配置自动定期更新任务。
+- 全屋单路由 Wi-Fi 信号尚未在次卧 C / 主卧 D / 书房 E / 客卧工作间 F 完成逐房测速（若弱覆盖，再评估是否购置副路由组有线回程 AiMesh，A↔D 预埋网线水晶头待做）。
 - Memories 全量索引跳过的 2 个失败文件尚未逐项处理。
-- 较早 Nextcloud setupchecks 曾有数据库检查、mimetype migration、日志/邮件等警告；本轮未全面重测，不能声称已全部解决。
-- 对 HTTP 关闭后的媒体读取、HTTPS 和认证会话做过检查；没有为测试新建/上传用户文件，也没有执行完整写入负载测试。
-- 没有为了验证这次配置而重启整台主机。已检查 enabled 单元和依赖，但不等价于完成断电恢复测试。
-- 本轮实际证明了 VPN 开启时 DDNS 正常；没有长时间、跨多网络验证“VPN 长期开启时所有外部 Nextcloud 会话”这一更广泛场景。
 - 失败会进入 journal/systemd 状态；未配置邮件、短信或即时消息告警。
 
 ## 15. 迁移历史：仅用于理解，不可直接执行
 
-旧主机原先运行 ARM64 Nextcloud 18.0.4；后经阶段交接和逐个主要版本升级到当前 35.0.1。用户选择 Docker Compose，而非 Kubernetes。
+旧主机原先运行 ARM64 Nextcloud 18.0.4；后经阶段交接和逐个主要版本升级到 Nextcloud 35（当前 35.0.2）。用户选择 Docker Compose，而非 Kubernetes。
 
 旧交接文件：
 
@@ -977,7 +1129,7 @@ HTTPS/路由变更前的私有备份示例：
 
 ## 16. 文件指纹与来源
 
-以下为 2026-10-07 在服务器上读取的 SHA256，用于后续识别配置漂移，不代表自动信任以后任何同名文件：
+以下为 2026-10-07 初始基线的 SHA256 记录（其中 `ddns.py` 与 `vpn_policy.py` 已于 2026-12-12 有线迁移时由 `wlp1s0` 更新为 `enp2s0`，其余核心文件保持原框架；实际巡检以服务器实时状态为准）：
 
 | `/srv/nextcloud-https/` 内文件 | SHA256 |
 | --- | --- |
@@ -999,14 +1151,14 @@ HTTPS/路由变更前的私有备份示例：
 
 ## 17. 建议给新 LLM session 的开场任务
 
-> 请先阅读 `nas/HAPPY-FAMILY-DEPLOYMENT.md`，把它作为 2026-10-07 的部署快照而非实时事实。
+> 请先阅读 `nas/HAPPY-FAMILY-DEPLOYMENT.md`，把它作为 2026-12-13（Stage 8 后）的部署快照而非实时事实。
 >
-> 先做只读检查并报告与文档的差异：Nextcloud 版本、maintenance/needsDbUpgrade、SMB 实际来源、Docker 端口发布、HTTPS 证书、DDNS/续期 timers 和 Trojan 当前状态。
+> 先做只读检查并报告与文档的差异：RT-BE86U 拨号、端口转发、WireGuard `wgs1`、DHCP DNS（主 `.3` 备 `.1`）、Broadcom `fc status` 硬件加速（必须保持 `<Enabled>`）、Nextcloud 版本与 maintenance/needsDbUpgrade、双 USB 3.0 盘挂载（1.8TB `/mnt/nextcloud-usb-root` 与 4TB `/mnt/hdd-4t`）、Docker 全部 9 个容器（Nextcloud 6 个 + `side-gateway` + `adguardhome` + `jellyfin`）、Samba IPv4-only 监听、HTTPS 证书有效期、DDNS/续期/备份 timers 和宿主机 `trojan-vpn` 状态。
 >
-> 不要输出凭据，不要恢复 HTTP，不要重跑历史迁移，不要启动旧主机的旧 Nextcloud，不要删除卷或修改原始媒体。USB 仍依赖 `.114`；默认不要开启 VPN。若任务确需改配置或验证 VPN 开启，先说明影响并获得授权。
+> 不要输出任何凭据（路由器密码、PPPoE、`.env`、Trojan/sing-box/WireGuard/AdGuard Home 配置、dynv6 token），不要恢复 HTTP，不要重跑历史迁移，不要恢复旧 `.114` SMB 挂载，不要删除卷或修改原始媒体，不要开启 AdGuard Home 云端 `safebrowsing`/`parental`（国内会阻塞 DNS），不要对 PS5/Switch 施加游戏屏蔽，不要把全屋默认 DHCP 网关擅自改到 `192.168.1.2`，也不要将 `xlucky` GRUB 改回图形模式。
 >
-> 最后只执行本次用户明确要求的变更，验证结果，更新本文件的状态日期、相关章节和未完成事项；不要把历史检查结果写成新的实测结果。
+> 最后只执行本次用户明确要求的变更，验证结果，更新本文件的状态日期、相关章节和待办事项；不要把历史检查结果写成新的实测结果。
 
 ---
 
-维护本文时，优先更新“当前配置/待办/复核日期”，保留有用的故障背景。不要把调试过程中的临时地
+维护本文时，优先更新“当前配置/拓扑/服务与 IP/待办/复核日期”，保留有用的故障背景。不要把调试过程中的临时地址或任何凭据写入公开仓库。
