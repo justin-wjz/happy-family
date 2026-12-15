@@ -1,4 +1,4 @@
-# Four-session handoff
+# Session resume entry point
 
 Prepared on 2026-12-15. Only Markdown handoff documents belong in this directory.
 No binaries, account records, passwords, private keys, raw transcripts or private
@@ -7,27 +7,39 @@ intended for GitHub synchronization; the private bundle remains local.
 
 ## Choose a session
 
+For current work, resume one of the three active contexts below. **NAS directory
+is completed Nextcloud upgrade history and is not required on the new PC.**
+Its handoff remains available only as an optional archival reference.
+
 | Handoff | Source session | Scope |
 | --- | --- | --- |
 | [Home network upgrade](HOME-NETWORK-UPGRADE.md) | `6f646753-54a0-4f6a-8ae3-530611e710fc` | Router/ONT cutover, direct USB storage, headless boot, DNS, side gateway, VPN, media and backups; latest DHCP change |
-| [NAS directory](NAS-DIRECTORY.md) | `0b8e8c20-46c1-4e9c-916c-4594fcb0712d` | Security assessment, offline PHP remediation, public setup guide and transcoder repair |
+| [NAS directory - archive only](NAS-DIRECTORY.md) | `0b8e8c20-46c1-4e9c-916c-4594fcb0712d` | Completed upgrade history; excluded from the recommended transfer |
 | [Password import preparation](PASSWORD-IMPORT-PREPARATION.md) | `f8c5595f-910c-45a3-bf29-41fd64a571c3` | CSV preparation AND completed vault import; missing-value caveats |
 | [NAS upgrade](NAS-UPGRADE.md) | `d6598adb-a1ed-4db0-9b92-16ee72ae614c` | Original migration, HTTPS/DDNS, photo apps, previews and completed single-user duplicate cleanup |
-| [Transfer and binary inventory](TRANSFER.md) | All four | Local private bundle, the 1.4 GB artifact inventory, secure PC-to-PC transfer and verification |
+| [Transfer guide](TRANSFER.md) | Three current contexts | Smaller private resume bundle; obsolete installers and NAS-directory history excluded |
 
 These are curated continuation notes, not literal entire-session dumps. Complete
 available conversation text, completion records, selected tool evidence,
-checkpoints, artifacts and operational SQL tables are preserved separately in a
-local-only bundle:
+checkpoints and operational SQL tables for the three retained contexts are
+available in the recommended local-only resume bundle:
 
 ```text
-%USERPROFILE%\.copilot\private-handoffs\happy-family\2026-12-15
+%USERPROFILE%\.copilot\private-handoffs\happy-family\2026-12-15-resume
 ```
+
+Size: approximately **25.21 MiB**, including its own integrity manifest.
 
 Read that bundle's `PRIVATE-RESUME.md` for the private access map. Do not copy it
 into the checkout. The bundle contains personal account data and private keys.
 The repository is public; existing older documents/history already contain
 instance-specific infrastructure information and have NOT been anonymized here.
+
+The original full export at the sibling `2026-12-15` directory is retained
+unchanged on this PC. Do not transfer it for ordinary resumption: it includes the
+unnecessary NAS-directory offline upgrade archive and other historical binaries.
+The smaller bundle has its own manifest and scope record; it is not intended
+to pass the original full export's manifest.
 
 ## Instructions for a new agent
 
@@ -65,6 +77,10 @@ a historical report, not a fresh live-server measurement by this handoff task.
 
 ## Evidence coverage
 
+The table below describes the original archival export. The recommended resume
+bundle excludes the NAS-directory row; see its `bundle-scope.json` and filtered
+`coverage.json` for what is actually transferred.
+
 Local source transcripts were read directly; the indexed history was incomplete.
 Snapshots were taken 2026-12-15 at approximately 13:03:34-13:03:47 UTC.
 
@@ -91,7 +107,8 @@ The checkout was on `main` at `d7de751` when inspected. Existing untracked
 `nas\NEXTCLOUD-UBUNTU-SETUP.md` and `nas\SECURITY-REVIEW.md` were preserved
 unchanged. The old NAS-directory worktree no longer exists at its recorded path,
 and its named branch was not present locally. Its retained session artifacts,
-SQL evidence and conversations are included in the private bundle; do not assume
+SQL evidence and conversations are included only in the original archival bundle,
+not the recommended resume transfer; do not assume
 the old checkout can be opened or that its historical uncommitted diff survives.
 
 Read [the deployment record](../HAPPY-FAMILY-DEPLOYMENT.md),

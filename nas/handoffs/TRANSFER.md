@@ -4,7 +4,26 @@ Only handoff Markdown is added to the repository. No installer, archive,
 credential export or raw session history is copied into Git, committed or pushed.
 This guide does not perform any network transfer.
 
-## What makes up the approximately 1.4 GB?
+## Recommended transfer: current context only
+
+Nextcloud has already been upgraded. **Do not transfer `nas-directory` or its
+approximately 1.4 GB of upgrade artifacts.** The recommended bundle is:
+
+```text
+%USERPROFILE%\.copilot\private-handoffs\happy-family\2026-12-15-resume
+```
+
+Transfer that entire **25.21 MiB** directory, not the original `2026-12-15` archive.
+It contains the Home-network, NAS-upgrade and Password-import contexts plus their
+private access files. It excludes NAS-directory history, old offline upgrade
+packages, router firmware/ZIPs, other archived installers and the redundant
+repository snapshot. No original files were deleted.
+
+The smaller bundle has its own `PRIVATE-RESUME.md`, `bundle-scope.json`,
+`coverage.json` and `manifest.json`. Verify THAT manifest using the instructions
+below. Get public documentation by cloning this repository separately.
+
+## Optional archival inventory: not needed for resumption
 
 The NAS-directory artifact snapshot contains **206 files, 1,441,939,511 bytes**
 (1.442 decimal GB / approximately 1.343 GiB). It is installation/staging evidence,
@@ -34,28 +53,25 @@ Largest files, relative to `nas-directory\files\php-remediation-20261026`:
 | `offline-bundle\debs\mesa-libgallium_25.0.7-2+deb13u1_amd64.deb` | 9.18 |
 | `offline-bundle\debs\libz3-4_4.13.3-1_amd64.deb` | 8.16 |
 
-The private bundle's `source-artifacts.json` lists EVERY one of the 206 original
-artifact paths with exact bytes and SHA-256. `manifest.json` inventories the entire
-bundle, including all four sessions, extra router files and private access files.
+The original full archive's `source-artifacts.json` lists every one of the 206
+original artifact paths with exact bytes and SHA-256. These files remain only in
+the original `2026-12-15` export; they are not in the recommended resume bundle.
 
 Other useful local binaries are also preserved: router firmware and its ZIP
 (approximately 72.12 and 66.88 MiB), Caddy's Linux archive (approximately 17.27 MiB),
 Duplicate Finder's signed package and ACME sources. They are historical versions,
 not recommendations to flash/install them now.
 
-For knowledge-only resumption, no binaries need to enter the repository.
-For full offline reproducibility, transfer the complete private bundle. If
-bandwidth is constrained, copy only the needed installer plus its recorded
-verification material to a separate local directory, but call that a partial
-transfer: it cannot pass the full bundle manifest or preserve all context.
-Do not delete the originals or repack/overwrite the evidence bundle.
+No historical installer is required to continue managing the already-upgraded
+system. Keep the original archive on this PC only if future recovery/rebuild
+research needs it. Do not rerun its scripts or transfer it by default.
 
 ## Where the private bundle lives
 
 On the source PC:
 
 ```text
-%USERPROFILE%\.copilot\private-handoffs\happy-family\2026-12-15
+%USERPROFILE%\.copilot\private-handoffs\happy-family\2026-12-15-resume
 ```
 
 It includes plaintext password-import files, SSH/WireGuard private keys, PPPoE
@@ -74,8 +90,8 @@ unlocked, encrypted drive first. Run locally in PowerShell; do not paste secret
 contents into commands or logs.
 
 ```powershell
-$source = Join-Path $env:USERPROFILE '.copilot\private-handoffs\happy-family\2026-12-15'
-$transport = 'E:\PrivateHandoffs\happy-family-2026-12-15'
+$source = Join-Path $env:USERPROFILE '.copilot\private-handoffs\happy-family\2026-12-15-resume'
+$transport = 'E:\PrivateHandoffs\happy-family-2026-12-15-resume'
 if (-not (Test-Path -LiteralPath 'E:\')) { throw 'Transport drive is unavailable.' }
 if (Test-Path -LiteralPath $transport) { throw 'Use a new empty destination.' }
 New-Item -ItemType Directory -Path $transport | Out-Null
@@ -93,8 +109,8 @@ BEFORE copying. The private key files must inherit the destination user's
 permissions, not the original PC user's SID.
 
 ```powershell
-$transport = 'E:\PrivateHandoffs\happy-family-2026-12-15'
-$destination = Join-Path $env:USERPROFILE '.copilot\private-handoffs\happy-family\2026-12-15'
+$transport = 'E:\PrivateHandoffs\happy-family-2026-12-15-resume'
+$destination = Join-Path $env:USERPROFILE '.copilot\private-handoffs\happy-family\2026-12-15-resume'
 if (Test-Path -LiteralPath $destination) { throw 'Use a new empty destination.' }
 New-Item -ItemType Directory -Path $destination -Force | Out-Null
 $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
@@ -117,7 +133,7 @@ channel as shown below. This protects transfer integrity, not trust in an
 unknown sender's manifest.
 
 ```powershell
-$bundle = Join-Path $env:USERPROFILE '.copilot\private-handoffs\happy-family\2026-12-15'
+$bundle = Join-Path $env:USERPROFILE '.copilot\private-handoffs\happy-family\2026-12-15-resume'
 $root = (Get-Item -LiteralPath $bundle -ErrorAction Stop).FullName.TrimEnd('\')
 $entries = @(Get-Content -LiteralPath (Join-Path $root 'manifest.json') -Raw | ConvertFrom-Json)
 $expected = @{}

@@ -1,5 +1,9 @@
 # NAS directory - continuation handoff
 
+**Archive only:** Nextcloud was already upgraded. This session and its offline
+upgrade binaries are excluded from the recommended new-PC resume bundle.
+Retain this Markdown only as an optional historical reference, not a task to rerun.
+
 Source: `0b8e8c20-46c1-4e9c-916c-4594fcb0712d`.
 Read [README.md](README.md) first. This session imported the NAS-upgrade context,
 assessed the installation, remediated PHP, wrote a generic guide, then repaired
